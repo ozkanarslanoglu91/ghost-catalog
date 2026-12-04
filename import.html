@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Your catalog — Ghost Catalog</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="import.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <div class="brand-row">
+        <p class="site-header__name"><em>Ghost</em> Catalog</p>
+        <a class="mode-link" href="./">Back to demo</a>
+      </div>
+    </div>
+  </header>
+  <main class="main import-page">
+    <h1>Your catalog</h1>
+    <p class="intro">Find and repair product photos using files on your device. Your CSV and photos stay in this browser.</p>
+    <p class="sample-link"><a href="catalog-example.zip" download>Download a sample CSV and photo folder</a> (.zip)</p>
+    <form id="sources" class="import-panel">
+      <div class="source-fields">
+        <div>
+          <label for="csv">Catalog CSV</label>
+          <p id="csv-help">UTF-8 with <code>name</code>, <code>sku</code> and <code>image</code> columns. Extra columns are kept.</p>
+          <div class="file-field">
+            <span class="file-picker"><span aria-hidden="true">Choose CSV</span><input id="csv" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required aria-describedby="csv-help csv-name"></span>
+            <span id="csv-name" class="file-name">No file selected</span>
+          </div>
+        </div>
+        <div>
+          <label for="photos">Photo folder</label>
+          <p id="photos-help">Select the folder your image paths refer to, including its subfolders.</p>
+          <div class="file-field">
+            <span class="file-picker"><span aria-hidden="true">Choose folder</span><input id="photos" type="file" webkitdirectory multiple required aria-describedby="photos-help folder-name"></span>
+            <span id="folder-name" class="file-name">No folder selected</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn--primary" id="scan-files" type="submit">Scan files</button>
+      <p id="import-note" role="status" aria-live="polite"></p>
+    </form>
+    <section id="results" hidden aria-labelledby="result-name">
+      <div class="results-header">
+        <div><h2 id="result-name"></h2><p id="counts" role="status" aria-live="polite"></p></div>
+        <button id="download" class="btn btn--secondary" type="button">Download updated CSV</button>
+      </div>
+      <ul id="rows" class="product-rows" aria-label="Catalog products"></ul>
+    </section>
+    <template id="row-template">
+      <li class="product-row">
+        <div class="product-line">
+          <div class="row-photo" aria-hidden="true"><span class="ghost-icon__glyph"></span><img hidden loading="lazy" alt=""></div>
+          <div class="product-detail">
+            <h3 class="product-title"></h3>
+            <p class="product-meta"></p>
+            <p class="path"></p>
+          </div>
+          <span class="row-status"></span>
+          <button class="btn btn--ghost repair" type="button">Repair</button>
+        </div>
+      </li>
+    </template>
+    <template id="editor-template">
+      <div class="repair-editor">
+        <label for="replacement">Replacement photo</label>
+        <div class="editor-controls">
+          <select class="repair-select" id="replacement"><option value="">Choose a file…</option></select>
+          <button class="btn btn--primary apply" type="button" disabled>Apply fix</button>
+          <button class="btn btn--ghost cancel" type="button">Cancel</button>
+        </div>
+        <img class="repair-preview" alt="Selected replacement photo" hidden>
+        <p class="repair-note" role="status"></p>
+      </div>
+    </template>
+  </main>
+  <script type="module" src="import.js"></script>
+</body>
+</html>
