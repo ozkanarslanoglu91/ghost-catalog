@@ -77,6 +77,7 @@ img { display: block; max-width: 100%; }
 }
 .site-header__name em { color: #efd7ae; font-weight: normal; }
 .brand-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.catalog-modes { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; }
 .mode-link { color: #efd7ae; font-size: 0.88rem; text-underline-offset: 0.23em; padding-block: 0.5rem; }
 .example-link { margin-top: 1.2rem; font-size: 0.9rem; }
 .example-link a { color: #efd7ae; text-underline-offset: 0.2em; }

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sampleDataModule } from './scripts/sample-data.mjs';
 
 const project = fileURLToPath(new URL('.', import.meta.url));
 const host = '127.0.0.1';
@@ -48,7 +49,9 @@ const server = createServer(async (request, response) => {
     return;
   }
   try {
-    const content = await readFile(file);
+    const content = pathname === '/sample-data.js'
+      ? Buffer.from(await sampleDataModule())
+      : await readFile(file);
     response.writeHead(200, {
       'Content-Type': types.get(extname(file).toLowerCase()) ?? 'application/octet-stream',
       'Content-Length': content.length,
