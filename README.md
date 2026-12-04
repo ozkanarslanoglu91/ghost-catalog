@@ -14,6 +14,10 @@ Choose **Try the broken-link example** to load a second scenario. Wisp Lantern h
 
 For a static host, run `npm run build` and publish the contents of `dist/`. Relative asset paths support hosting under a project subdirectory.
 
+## Try the CSV repair in one click
+
+Open [the sample CSV](https://ozkanarslanoglu91.github.io/ghost-catalog/import.html?sample) to audit three fictional products. Repair Wisp Lantern with `wisp-lantern.jpg` and Belfry Key with `belfry-key.jpg`. Selecting `damaged.jpg` demonstrates how the app rejects an unreadable replacement. After both repairs, **Verify exported CSV** serializes the catalog, reopens those bytes and checks all photos again. **Download updated CSV** saves the same content.
+
 ## Audit a local CSV
 
 Choose **Use my CSV** on the demo or open `import.html`. Select a UTF-8 CSV with `name`, `sku` and `image` headers, a folder containing your product photos, and **Scan files**. The importer accepts comma, semicolon and tab separators. Image paths can include subfolders, such as `lighting/lantern.jpg`. If a bare filename matches multiple photos, choose the full path in the repair panel.

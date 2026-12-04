@@ -3,8 +3,8 @@
 .import-page h1 { font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -0.035em; }
 .intro, .source-fields p, #counts, .product-meta, .path, .repair-note { color: #c7baaa; line-height: 1.5; }
 .intro { margin: 0.4rem 0 0.4rem; }
-.sample-link { margin: 0 0 1.5rem; color: #bbad9e; font-size: 0.86rem; }
-.sample-link a { color: #efd7ae; text-underline-offset: 0.2em; }
+.sample-links { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0 0 1.5rem; color: #bbad9e; font-size: 0.86rem; }
+.sample-links a { color: #efd7ae; text-underline-offset: 0.2em; }
 .import-panel { background: #251e17; border: 1px solid #564736; border-radius: 5px; padding: clamp(1rem, 3vw, 1.6rem); }
 .source-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.75rem; margin-bottom: 1.4rem; }
 .source-fields label { font-weight: 600; }
@@ -17,6 +17,7 @@
 .file-picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .file-name { overflow-wrap: anywhere; color: #d1c2b0; }
 #import-note:not(:empty), .repair-note:not(:empty) { margin-top: 0.7rem; }
+.result-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .results-header, .product-line, .editor-controls { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; flex-wrap: wrap; }
 .results-header { margin: 2rem 0 1rem; }
 .results-header h2 { font-size: 1.55rem; overflow-wrap: anywhere; }
@@ -40,4 +41,12 @@
   .source-fields { grid-template-columns: 1fr; gap: 1.3rem; }
   .import-page { padding-top: 1.4rem; }
   .import-page .btn { flex: 0 1 auto; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .photo-restored .row-photo { animation: restore-photo 0.7s ease-out; }
+  @keyframes restore-photo {
+    from { transform: scale(0.9); box-shadow: 0 0 0 5px var(--spectral); }
+    to { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
+  }
 }
