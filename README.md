@@ -14,6 +14,14 @@ Choose **Try the broken-link example** to load a second scenario. Wisp Lantern h
 
 For a static host, run `npm run build` and publish the contents of `dist/`. Relative asset paths support hosting under a project subdirectory.
 
+## Audit a local CSV
+
+Choose **Use my CSV** on the demo or open `import.html`. Select a UTF-8 CSV with `name`, `sku` and `image` headers, a folder containing your product photos, and **Scan files**. The importer accepts comma, semicolon and tab separators. Image paths can include subfolders, such as `lighting/lantern.jpg`. If a bare filename matches multiple photos, choose the full path in the repair panel.
+
+For a flagged row, choose **Repair**, select a local photo, check its preview, and choose **Apply fix**. **Download updated CSV** saves a new file. Reopening that file with the same folder verifies the repairs. Changes affect only the image cells you repair. Extra columns, leading zeros, quoted data, blank records, UTF-8 BOM and record line endings survive export. The browser reads the selected files locally.
+
+Kiro CLI drafted the [CSV import spec](.kiro/specs/local-csv-catalog/requirements.md) and CSV parsing and serialization code. Codex integrated the local photo checks and repair interface and refined the parser for round-trip fidelity.
+
 ## The sample catalog
 
 `catalog.json` contains six fictional products with unique SKUs. Each image path is relative to the project root. Wisp Lantern (GC-103) starts with a null image. Its replacement photo is bundled locally and listed under `sampleFixes`.

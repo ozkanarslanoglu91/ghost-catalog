@@ -41,7 +41,7 @@ export function localImageHref(path) {
  * Resolves to true (valid) or false (broken).
  * Never rejects.
  */
-function checkImageUrl(href) {
+export function checkImageUrl(href) {
   return new Promise(function (resolve) {
     const img = new Image();
 
