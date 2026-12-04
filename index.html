@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ghost Catalog — Kiroween 2026</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <h1 class="site-header__name"><em>Ghost</em> Catalog</h1>
+      <p class="site-header__sub">Find missing or broken product photos and restore them before publishing.</p>
+    </div>
+  </header>
+
+  <main class="main">
+    <section class="toolbar" aria-label="Audit controls">
+      <div class="toolbar__status">
+        <span id="listing-count" class="listing-count"></span>
+        <div
+          id="audit-status"
+          class="status-badge"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          hidden
+        ></div>
+      </div>
+      <div class="toolbar__actions">
+        <button id="btn-scan" class="btn btn--primary" type="button" disabled>
+          Scan catalog
+        </button>
+        <button id="btn-apply" class="btn btn--secondary" type="button" disabled>
+          Apply fix
+        </button>
+        <button id="btn-reset" class="btn btn--ghost" type="button" disabled>
+          Reset demo
+        </button>
+      </div>
+    </section>
+
+    <section class="grid" id="product-grid" aria-label="Product listings">
+    </section>
+    <p class="example-link"><a id="switch-example" href="?example=broken-link">Try the broken-link example</a></p>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

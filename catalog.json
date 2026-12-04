@@ -1,0 +1,40 @@
+{
+  "products": [
+    {
+      "name": "Mothwick Candle",
+      "sku": "GC-101",
+      "image": "images/mothwick-candle.jpg"
+    },
+    {
+      "name": "Belfry Key",
+      "sku": "GC-102",
+      "image": "images/belfry-key.jpg"
+    },
+    {
+      "name": "Wisp Lantern",
+      "sku": "GC-103",
+      "image": null
+    },
+    {
+      "name": "Vesper Mirror",
+      "sku": "GC-104",
+      "image": "images/vesper-mirror.jpg"
+    },
+    {
+      "name": "Hollowbell",
+      "sku": "GC-105",
+      "image": "images/hollowbell.jpg"
+    },
+    {
+      "name": "Nightjar Ink",
+      "sku": "GC-106",
+      "image": "images/nightjar-ink.jpg"
+    }
+  ],
+  "sampleFixes": [
+    {
+      "sku": "GC-103",
+      "image": "images/wisp-lantern.jpg"
+    }
+  ]
+}
