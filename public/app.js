@@ -294,7 +294,7 @@ import { inspectCatalog, localImageHref } from './image-audit.js';
     } else if (rect.top < toolbarBottom) {
       window.scrollBy(0, rect.top - toolbarBottom - 8);
     }
-    if (keyboardScan && thumbnail && (document.activeElement === document.body || document.activeElement === btnScan)) {
+    if (keyboardScan && thumbnail) {
       thumbnail.focus({ preventScroll: true });
     }
   }
@@ -327,6 +327,9 @@ import { inspectCatalog, localImageHref } from './image-audit.js';
     btnScan.disabled = false;
     renderCards();
     updateStatus(issues, note);
+    // A user can move to Reset or the example link while the images load.
+    const focus = document.activeElement;
+    if (focus !== document.body && focus !== btnScan && focus !== btnApply) return;
     if (replacement) btnScan.focus({ preventScroll: true });
     revealFirstIssue(keyboardScan);
   }

@@ -36,6 +36,8 @@ Kiro also drafted the [image-loading spec](.kiro/specs/catalog-audit/image-loadi
 
 Gemini reviewed measured mobile layouts and suggested checking whether the replacement button is visible after a scan. We verified the change with touch and keyboard input at 320 and 390 pixels wide.
 
+Microsoft Copilot reviewed the focus logic. In a delayed image check we reproduced focus moving away from Reset after applying a repair. The demo now preserves the control the reviewer moved to and its scroll position.
+
 <details>
 <summary>Product artwork credits and prompts</summary>
 
