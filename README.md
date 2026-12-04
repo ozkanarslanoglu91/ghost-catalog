@@ -1,6 +1,8 @@
 # Ghost Catalog
 
-A shopkeeper can spot a listing with a missing photo and restore it before shoppers see it.
+Find missing or broken product photos and restore them before shoppers see the listing.
+
+[Try the live demo](https://ozkanarslanoglu91.github.io/ghost-catalog/) · [Try a broken image link](https://ozkanarslanoglu91.github.io/ghost-catalog/?example=broken-link)
 
 ## Run the demo
 
