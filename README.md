@@ -1,6 +1,10 @@
 # Ghost Catalog
 
-Find missing or broken product photos and restore them before shoppers see the listing.
+A product with a missing or unreadable photo becomes a ghost card. Restore its photo before a shopper sees the listing.
+
+**Try it in 60 seconds.** Open [the sample CSV](https://ozkanarslanoglu91.github.io/ghost-catalog/import.html?sample), repair Wisp Lantern and Belfry Key, then select **Verify exported CSV**. The reopened file should show **3 products · 0 image issues**. You can also audit a personal CSV and photo folder entirely in your browser.
+
+**One Kiro requirement you can test.** The [image-loading spec](.kiro/specs/catalog-audit/image-loading.md) requires a replacement to decode successfully. In the sample, select `damaged.jpg` and watch the issue stay open. Pick the matching readable photo and apply the repair to clear it.
 
 [Try the live demo](https://ozkanarslanoglu91.github.io/ghost-catalog/) · [Try a broken image link](https://ozkanarslanoglu91.github.io/ghost-catalog/?example=broken-link)
 
