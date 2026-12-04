@@ -8,6 +8,9 @@ const results = byId('results');
 const note = byId('import-note');
 const scan = byId('scan-files');
 const rows = byId('rows');
+const sampleMode = new URLSearchParams(location.search).has('sample');
+const verify = byId('verify');
+let samplePhotos;
 let catalog;
 let editor;
 let generation = 0;
@@ -34,6 +37,7 @@ function closeEditor() {
 function updateCounts() {
   const issues = catalog.issues;
   const total = catalog.products.length;
+  verify.hidden = !sampleMode || issues > 0 || catalog.verified;
   byId('counts').textContent = total + (total === 1 ? ' product' : ' products') +
     ' · ' + issues + (issues === 1 ? ' image issue' : ' image issues');
 }
@@ -100,6 +104,7 @@ function editProduct(line, product, button) {
     catalog.issues--;
     closeEditor();
     showOutcome(line, product);
+    line.classList.add('photo-restored');
     updateCounts();
     line.querySelector('.product-title').focus();
   });
@@ -149,10 +154,13 @@ byId('sources').addEventListener('change', () => {
   note.textContent = catalog ? 'Scan the selected files to update the results below.' : '';
 });
 
-byId('sources').addEventListener('submit', async event => {
+byId('sources').addEventListener('submit', event => {
   event.preventDefault();
   const file = csvInput.files[0];
-  if (!file || !folderInput.files.length) return;
+  if (file && folderInput.files.length) scanCatalog(file, folderInput.files);
+});
+
+async function scanCatalog(file, photos, verifyExport = false) {
   const version = ++generation;
   closeEditor();
   scan.disabled = true;
@@ -168,7 +176,7 @@ byId('sources').addEventListener('submit', async event => {
       doc = parseCatalogCsv(text);
     }
     if (version !== generation) return;
-    const folder = new PhotoFolder(folderInput.files);
+    const folder = new PhotoFolder(photos);
     const products = [];
     doc.rows.forEach((cells, index) => { if (cells.length) products.push({ cells, index }); });
     let next = 0;
@@ -181,9 +189,14 @@ byId('sources').addEventListener('submit', async event => {
     await Promise.all(Array.from({ length: Math.min(8, products.length) }, checkNext));
     if (version !== generation) return;
     if (catalog) for (const url of catalog.urls.values()) URL.revokeObjectURL(url);
-    catalog = { file, doc, folder, products, urls: new Map(), issues: products.filter(p => p.check.issue).length };
+    const issues = products.filter(p => p.check.issue).length;
+    catalog = { file, doc, folder, products, urls: new Map(), issues, verified: verifyExport && issues === 0 };
     renderResults();
-    note.textContent = products.length ? 'Scan complete.' : 'The CSV contains headers but no products.';
+    if (catalog.verified) {
+      note.textContent = 'Export verified. The CSV was reopened and all photos passed a fresh scan.';
+    } else {
+      note.textContent = products.length ? 'Scan complete.' : 'The CSV contains headers but no products.';
+    }
   } catch (error) {
     if (version !== generation) return;
     note.textContent = error.message + (catalog ? ' The previous catalog is still open.' : '');
@@ -193,17 +206,50 @@ byId('sources').addEventListener('submit', async event => {
       scan.disabled = false;
     }
   }
+}
+
+function exportedFile() {
+  const name = sampleMode ? 'catalog-updated.csv' : catalog.file.name.replace(/\.(?:csv|tsv)$/i, '') + '-updated.csv';
+  return new File([serializeCatalogCsv(catalog.doc)], name, { type: 'text/csv;charset=utf-8' });
+}
+
+verify.addEventListener('click', async () => {
+  await scanCatalog(exportedFile(), samplePhotos, true);
+  if (verify.hidden && document.activeElement === document.body) byId('result-name').focus();
 });
 
 byId('download').addEventListener('click', () => {
   if (!catalog) return;
-  const blob = new Blob([serializeCatalogCsv(catalog.doc)], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
+  const file = exportedFile();
+  const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = catalog.file.name.replace(/\.(?:csv|tsv)$/i, '') + '-updated.csv';
+  link.download = file.name;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+
+async function openSample() {
+  byId('sources').hidden = true;
+  byId('page-title').textContent = 'Repair the sample catalog';
+  document.title = 'Sample CSV — Ghost Catalog';
+  byId('intro').textContent = 'Find the missing lantern and the damaged key photo. Repair both, then verify the exported CSV.';
+  byId('sample-link').textContent = 'Restart sample';
+  byId('local-link').hidden = false;
+  note.textContent = 'Opening the sample files…';
+  try {
+    const { default: sample } = await import('./sample-data.js');
+    samplePhotos = Object.entries(sample.photos).map(([name, base64]) => {
+      const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+      return new File([bytes], name, { type: 'image/jpeg' });
+    });
+    const csv = new File([sample.csv], 'catalog.csv', { type: 'text/csv' });
+    await scanCatalog(csv, samplePhotos);
+  } catch {
+    note.textContent = 'The sample files could not be opened. Choose Restart sample to try again.';
+  }
+}
+
+if (sampleMode) openSample();
