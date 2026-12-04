@@ -16,6 +16,7 @@ import { inspectCatalog, localImageHref } from './image-audit.js';
 
   /* ─── DOM refs ───────────────────────────────────────────────── */
   const grid       = document.getElementById('product-grid');
+  const toolbar    = document.querySelector('.toolbar');
   const statusEl   = document.getElementById('audit-status');
   const btnScan    = document.getElementById('btn-scan');
   const btnApply   = document.getElementById('btn-apply');
@@ -281,7 +282,24 @@ import { inspectCatalog, localImageHref } from './image-audit.js';
   }
 
   /* ─── Event handlers ─────────────────────────────────────────── */
-  async function scanCatalog(replacement = null) {
+  function revealFirstIssue(keyboardScan) {
+    const card = grid.querySelector('.card--ghost');
+    if (!card) return;
+    const thumbnail = card.querySelector('.fix-thumb');
+    const target = thumbnail || card.querySelector('.card__name');
+    const rect = target.getBoundingClientRect();
+    const toolbarBottom = toolbar.getBoundingClientRect().bottom;
+    if (rect.bottom > window.innerHeight) {
+      window.scrollBy(0, rect.bottom - window.innerHeight + 8);
+    } else if (rect.top < toolbarBottom) {
+      window.scrollBy(0, rect.top - toolbarBottom - 8);
+    }
+    if (keyboardScan && thumbnail && (document.activeElement === document.body || document.activeElement === btnScan)) {
+      thumbnail.focus({ preventScroll: true });
+    }
+  }
+
+  async function scanCatalog(replacement = null, keyboardScan = false) {
     if (state.busy) return;
     const generation = ++state.generation;
     state.busy = true;
@@ -310,13 +328,10 @@ import { inspectCatalog, localImageHref } from './image-audit.js';
     renderCards();
     updateStatus(issues, note);
     if (replacement) btnScan.focus({ preventScroll: true });
-    const firstGhost = grid.querySelector('.card--ghost');
-    if (firstGhost && firstGhost.getBoundingClientRect().top >= window.innerHeight) {
-      firstGhost.scrollIntoView({ block: 'center' });
-    }
+    revealFirstIssue(keyboardScan);
   }
 
-  btnScan.addEventListener('click', () => scanCatalog());
+  btnScan.addEventListener('click', event => scanCatalog(null, event.detail === 0));
   btnApply.addEventListener('click', () => {
     if (state.selected) scanCatalog(state.selected);
   });

@@ -34,6 +34,8 @@ We used Kiro CLI 3.8.1 locally. In Spec mode, Kiro read the sample catalog and p
 
 Kiro also drafted the [image-loading spec](.kiro/specs/catalog-audit/image-loading.md) and the [browser image validator](public/image-audit.js). Codex integrated the validator, reviewed URL handling, and added the second demo scenario.
 
+Gemini reviewed measured mobile layouts and suggested checking whether the replacement button is visible after a scan. We verified the change with touch and keyboard input at 320 and 390 pixels wide.
+
 <details>
 <summary>Product artwork credits and prompts</summary>
 
