@@ -1,0 +1,395 @@
+/* ─── Design tokens ─────────────────────────────────────────────── */
+:root {
+  --ink:         #1a1410;
+  --ink-mid:     #2d2318;
+  --ink-soft:    #3d3020;
+  --parchment:   #f5f0e8;
+  --parchment-dim: #e8e0ce;
+  --gold:        #c17f24;
+  --gold-light:  #d4973a;
+  --spectral:    #7a9e8a;
+  --spectral-dim: #4a6e5a;
+  --ember:       #8b2e2e;
+  --text-on-dark: #f0ebe0;
+  --text-muted:  #9a9080;
+  --text-ghost:  #6a8878;
+
+  --radius-card: 4px;
+  --radius-btn:  3px;
+  --gap:         1.5rem;
+
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-sans:  system-ui, -apple-system, sans-serif;
+
+  --shadow-card: 0 2px 12px rgba(0,0,0,0.55);
+  --shadow-hover: 0 6px 24px rgba(0,0,0,0.70);
+}
+
+/* ─── Reset & base ──────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { font-size: 16px; }
+[hidden] { display: none !important; }
+
+body {
+  background: var(--ink);
+  color: var(--text-on-dark);
+  font-family: var(--font-sans);
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+img { display: block; max-width: 100%; }
+
+/* ─── Focus visible ─────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+/* ─── Header ────────────────────────────────────────────────────── */
+.site-header {
+  border-bottom: 1px solid var(--ink-soft);
+  padding: 2rem 1.5rem 1.7rem;
+  background: radial-gradient(ellipse at 78% 0%, #3b2b21 0, transparent 56%), #171310;
+}
+
+.site-header__inner {
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.site-header__name {
+  font-family: var(--font-serif);
+  font-size: clamp(2.4rem, 4.4vw, 4rem);
+  font-weight: normal;
+  letter-spacing: -0.04em;
+  color: var(--parchment);
+  line-height: 1.1;
+}
+
+.site-header__sub {
+  margin-top: 0.45rem;
+  font-size: 0.93rem;
+  line-height: 1.5;
+  color: #cdc0b1;
+}
+.site-header__name em { color: #efd7ae; font-weight: normal; }
+
+/* ─── Main layout ───────────────────────────────────────────────── */
+.main {
+  flex: 1;
+  max-width: calc(960px + 3rem);
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 1.5rem 2rem;
+}
+
+/* ─── Toolbar ───────────────────────────────────────────────────── */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--ink);
+  margin-bottom: 1.35rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--ink-soft);
+}
+
+.toolbar__status {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+.listing-count { color: #dfd4c7; font: italic 1.1rem var(--font-serif); }
+
+.toolbar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  flex-shrink: 0;
+}
+
+/* ─── Status badge ──────────────────────────────────────────────── */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 0.75rem;
+  border-radius: 2px;
+  font-size: 0.82rem;
+  font-family: var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-weight: 600;
+  border: 1px solid;
+}
+
+.status-badge--issues {
+  background: rgba(139, 46, 46, 0.18);
+  border-color: var(--ember);
+  color: #e88;
+}
+
+.status-badge--clear {
+  background: rgba(122, 158, 138, 0.14);
+  border-color: var(--spectral-dim);
+  color: var(--spectral);
+}
+
+/* ─── Buttons ───────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 42px;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-btn);
+  border: 1px solid transparent;
+  font-family: var(--font-sans);
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
+  white-space: nowrap;
+}
+
+.btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.btn--primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ink);
+}
+.btn--primary:hover:not(:disabled) {
+  background: var(--gold-light);
+  border-color: var(--gold-light);
+}
+
+.btn--secondary {
+  background: transparent;
+  border-color: var(--spectral);
+  color: var(--spectral);
+}
+.btn--secondary:hover:not(:disabled) {
+  background: rgba(122, 158, 138, 0.12);
+}
+
+.btn--ghost {
+  background: transparent;
+  border-color: var(--ink-soft);
+  color: var(--text-muted);
+}
+.btn--ghost:hover:not(:disabled) {
+  border-color: var(--text-muted);
+  color: var(--text-on-dark);
+}
+
+/* ─── Product grid ──────────────────────────────────────────────── */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+}
+
+/* ─── Card base ─────────────────────────────────────────────────── */
+.card {
+  background: var(--ink-mid);
+  border: 1px solid var(--ink-soft);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+
+.card:hover {
+  box-shadow: var(--shadow-hover);
+  transform: translateY(-2px);
+}
+
+/* image container — fixed square aspect */
+.card__image-wrap {
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: var(--ink-soft);
+  position: relative;
+}
+
+.card__image-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* placeholder for broken / missing images */
+.card__placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 2.5rem;
+  user-select: none;
+}
+
+.card__meta {
+  padding: 0.85rem 1rem 1rem;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.card__name {
+  font-family: var(--font-serif);
+  font-size: clamp(1rem, 2.1vw, 1.35rem);
+  font-weight: normal;
+  color: var(--parchment);
+  line-height: 1.3;
+}
+
+.card__sku {
+  font-size: 0.72rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* ─── Ghost card ────────────────────────────────────────────────── */
+.card--ghost {
+  border: 1px dashed var(--spectral);
+  background: rgba(26, 20, 16, 0.85);
+}
+
+.card--ghost .card__image-wrap {
+  background: radial-gradient(ellipse at 50% 60%, #35423b, #17211f 72%);
+}
+
+.ghost-icon {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  color: var(--spectral-dim);
+}
+
+.ghost-icon__glyph {
+  position: relative;
+  width: 51px;
+  height: 62px;
+  font-size: 0;
+  border-radius: 52% 52% 12% 12%;
+  background: linear-gradient(150deg, #f7efdb, #91b19e);
+  clip-path: polygon(0 0,100% 0,100% 100%,82% 87%,66% 98%,50% 86%,34% 99%,17% 88%,0 100%);
+}
+.ghost-icon__glyph::before {
+  content: '';
+  position: absolute;
+  inset: 38% auto auto 24%;
+  width: 7px;
+  height: 11px;
+  border-radius: 50%;
+  background: #23382e;
+  box-shadow: 19px 0 #23382e;
+}
+
+.ghost-icon__label {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #c6dccb;
+}
+
+/* ─── Fix strip (on ghost card) ─────────────────────────────────── */
+.fix-strip {
+  padding: 0.65rem 1rem 0.85rem;
+  border-top: 1px solid var(--ink-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.fix-strip__label {
+  font-size: 0.68rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.fix-strip__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Fix thumbnail button */
+.fix-thumb {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid var(--ink-soft);
+  border-radius: 3px;
+  background: var(--ink-soft);
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.15s, box-shadow 0.15s;
+  flex-shrink: 0;
+}
+
+.fix-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fix-thumb:hover {
+  border-color: var(--gold);
+}
+
+.fix-thumb[aria-pressed="true"] {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 2px var(--gold);
+}
+
+.fix-thumb:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* ─── Responsive adjustments ────────────────────────────────────── */
+@media (max-width: 640px) {
+  .site-header { padding: 1.25rem 1rem 1rem; }
+  .main { padding: 0 1rem 1rem; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; }
+  .card__meta, .fix-strip { padding: 0.65rem; }
+  .toolbar { gap: 0.5rem; margin-bottom: 0.85rem; }
+  .toolbar__status { flex-basis: 100%; }
+  .toolbar__actions { width: 100%; }
+  .btn { flex: 1 1 auto; justify-content: center; padding-inline: 0.55rem; letter-spacing: 0; }
+  .status-badge { font-size: 0.7rem; }
+  .fix-strip__label { letter-spacing: 0.035em; }
+  .card--ghost { scroll-margin-top: 7rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
+}

@@ -1,0 +1,47 @@
+# Ghost Catalog
+
+A shopkeeper can spot a listing with a missing photo and restore it before shoppers see it.
+
+## Run the demo
+
+From this folder, with Node.js installed, run `npm start` and open [Ghost Catalog](http://127.0.0.1:4173/). The server listens on the loopback interface and uses only Node's built-in modules. No package installation is needed.
+
+Click **Scan catalog**, select the lantern thumbnail, then click **Apply fix**. The counter drops from 1 to 0. Click **Reset demo** and scan again to recover the original issue.
+
+## The sample catalog
+
+`catalog.json` contains six fictional products with unique SKUs. Each image path is relative to the project root. Wisp Lantern (GC-103) starts with a null image. Its replacement photo is bundled locally and listed under `sampleFixes`.
+
+## The first feature
+
+| Action | Expected result |
+| --- | --- |
+| Open the demo | All six listings are available. **Scan catalog** starts the audit. |
+| Scan catalog | Wisp Lantern becomes a ghost card labeled **Missing image**. The issue count is **1**. |
+| Select the lantern photo | Its preview is selected. The issue stays open until the user applies the fix. |
+| Apply fix | Assign the photo to the listing in memory and scan again. Wisp Lantern shows its photo as a normal card. The issue count is **0**. |
+| Reset demo, then scan again | Reset restores the original six listings and clears the selection. Scanning finds the same missing image and the count returns to **1**. |
+
+## Built with Kiro
+
+We used Kiro CLI 3.8.1 locally. In Spec mode, Kiro read the sample catalog and project brief, then worked through the audit requirements. The same Kiro session produced the [requirements](.kiro/specs/catalog-audit/requirements.md), [design](.kiro/specs/catalog-audit/design.md), [tasks](.kiro/specs/catalog-audit/tasks.md) and the HTML, CSS and JavaScript that implement the feature. Kiro returned the files as text when its headless session required approval to write them. Codex saved them, supplied the local server and seed assets, and refined the layout and keyboard flow during browser testing.
+
+<details>
+<summary>Product artwork credits and prompts</summary>
+
+The six product photos were generated with the built-in ImageGen tool and saved as JPEGs in `images/`. Each row supplies the name and subject used with the prompt below.
+
+| File | Name | Subject |
+| --- | --- | --- |
+| `mothwick-candle.jpg` | Mothwick Candle | a low hexagonal amber glass candle vessel containing ivory wax with one small glowing wick, an embossed moth in the glass |
+| `belfry-key.jpg` | Belfry Key | one ornate antique brass skeleton key with its bow shaped like a tiny Gothic trefoil, lying diagonally on the surface |
+| `vesper-mirror.jpg` | Vesper Mirror | one vanity hand mirror in dark oxidized silver, crescent-shaped frame details, lying diagonally, glass reflecting diffuse silvery light |
+| `hollowbell.jpg` | Hollowbell | a small bronze service handbell, standing upright with a black turned wooden handle and subtle concentric grooves in the bronze |
+| `nightjar-ink.jpg` | Nightjar Ink | a squat faceted midnight blue glass inkwell with a fitted brass screw cap and one small embossed star |
+| `wisp-lantern.jpg` | Wisp Lantern | one antique miniature storm lantern in dark aged metal and ribbed aquamarine glass, warm wick glowing inside, curved carrying handle up |
+
+```text
+Use case: product-mockup. Single square ecommerce still life photograph for Ghost Catalog's fictional curiosities merchant. Subject: {subject}. One object isolated, entirely in frame, fills about 62% of the square with comfortable margins. Neutral muted mauve-grey seamless matte tabletop and backdrop, warm cinematic side light from upper left, long soft contact shadow to lower right. Real materials with tactile patina, understated vintage auction-house art direction. Three-quarter elevated camera view. Highly legible silhouette in a small thumbnail. No letters, no words or numbers, no brand marks, no hands, no other props, no border. The product's name is {name}, for context only.
+```
+
+</details>
