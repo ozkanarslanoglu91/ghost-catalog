@@ -1,3 +1,5 @@
+import { inspectCatalog, localImageHref } from './image-audit.js';
+
 (function () {
   'use strict';
 
@@ -7,7 +9,9 @@
     catalog:  [],       // mutable working copy
     fixes:    new Map(),// sku → imagePath from sampleFixes
     selected: null,     // { sku, image } | null
-    scanned:  false     // whether an audit has been run on the current copy
+    issues:   null,      // last completed audit, or null before scanning
+    generation: 0,       // reset invalidates an unfinished audit
+    busy: false
   };
 
   /* ─── DOM refs ───────────────────────────────────────────────── */
@@ -23,11 +27,19 @@
   }
 
   async function fetchCatalog() {
-    const response = await fetch('/catalog.json');
+    const response = await fetch('catalog.json');
     if (!response.ok) throw new Error('Failed to load catalog.json');
     const data = await response.json();
 
     state.origin  = data.products || [];
+    const example = document.getElementById('switch-example');
+    if (new URLSearchParams(location.search).get('example') === 'broken-link') {
+      state.origin = state.origin.map(product => product.sku === 'GC-103'
+        ? { ...product, image: 'images/retired/wisp-lantern.jpg' }
+        : product);
+      example.href = location.pathname;
+      example.textContent = 'Try the missing-photo example';
+    }
     state.catalog = deepCopy(state.origin);
 
     state.fixes.clear();
@@ -37,37 +49,24 @@
   }
 
   /* ─── Audit ──────────────────────────────────────────────────── */
-  function audit() {
-    return state.catalog.filter(function (p) {
-      return p.image == null || p.image === '';
-    });
-  }
-
-  /* ─── Apply / Reset ──────────────────────────────────────────── */
-  function applyFix(sku, imagePath) {
-    state.catalog.forEach(function (p) {
-      if (p.sku === sku) {
-        p.image = imagePath;
-      }
-    });
-    state.selected = null;
-  }
-
   function reset() {
+    state.generation++;
+    state.busy = false;
     state.catalog = deepCopy(state.origin);
     state.selected = null;
-    state.scanned  = false;
+    state.issues = null;
+    btnScan.disabled = false;
   }
 
   /* ─── Status badge ───────────────────────────────────────────── */
-  function updateStatus(issues) {
+  function updateStatus(issues, note = '') {
     statusEl.removeAttribute('hidden');
     statusEl.className = 'status-badge';
 
-    if (issues.length > 0) {
+    if (issues.size > 0) {
       statusEl.classList.add('status-badge--issues');
-      const noun = issues.length === 1 ? 'issue' : 'issues';
-      statusEl.textContent = issues.length + ' ' + noun + ' found';
+      const noun = issues.size === 1 ? 'issue' : 'issues';
+      statusEl.textContent = issues.size + ' ' + noun + ' found' + note;
     } else {
       statusEl.classList.add('status-badge--clear');
       statusEl.textContent = '0 issues found';
@@ -82,7 +81,7 @@
 
   /* ─── Apply button state ─────────────────────────────────────── */
   function syncApplyButton() {
-    btnApply.disabled = (state.selected === null);
+    btnApply.disabled = state.busy || state.selected === null;
   }
 
   /* ─── Card rendering ─────────────────────────────────────────── */
@@ -95,7 +94,8 @@
     wrap.className = 'card__image-wrap';
 
     const img = document.createElement('img');
-    img.src = '/' + product.image;
+    const href = localImageHref(product.image);
+    if (href) img.src = href;
     img.alt = product.name;
     img.addEventListener('error', function () {
       wrap.removeChild(img);
@@ -159,10 +159,10 @@
     return card;
   }
 
-  function buildGhostCard(product) {
+  function buildGhostCard(product, reason) {
     const card = document.createElement('article');
     card.className = 'card card--ghost';
-    card.setAttribute('aria-label', product.name + ', SKU ' + product.sku + ' — missing image');
+    card.setAttribute('aria-label', product.name + ', SKU ' + product.sku + ' — ' + reason.toLowerCase());
 
     /* ── image area: ghost icon ── */
     const wrap = document.createElement('div');
@@ -178,7 +178,7 @@
 
     const iconLabel = document.createElement('span');
     iconLabel.className = 'ghost-icon__label';
-    iconLabel.textContent = 'Missing image';
+    iconLabel.textContent = reason;
 
     icon.appendChild(glyph);
     icon.appendChild(iconLabel);
@@ -204,7 +204,8 @@
 
     /* ── fix strip (only if a sample fix exists) ── */
     const fixPath = state.fixes.get(product.sku);
-    if (fixPath) {
+    const fixHref = localImageHref(fixPath);
+    if (fixHref) {
       const strip = document.createElement('div');
       strip.className = 'fix-strip';
 
@@ -234,13 +235,14 @@
       thumbBtn.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
 
       const thumbImg = document.createElement('img');
-      thumbImg.src = '/' + fixPath;
+      thumbImg.src = fixHref;
       thumbImg.alt = filename;
       thumbImg.setAttribute('aria-hidden', 'true');
 
       thumbBtn.appendChild(thumbImg);
 
       thumbBtn.addEventListener('click', function (event) {
+        if (state.busy) return;
         const previous = grid.querySelector('.fix-thumb[aria-pressed="true"]');
         if (previous) previous.setAttribute('aria-pressed', 'false');
         state.selected = { sku: product.sku, image: fixPath };
@@ -258,17 +260,15 @@
     return card;
   }
 
-  function renderCards(scanned) {
+  function renderCards() {
     const fragment = document.createDocumentFragment();
-    const issues = scanned ? audit() : [];
-    const issueSkus = new Set(issues.map(function (p) { return p.sku; }));
 
     state.catalog.forEach(function (product) {
       let el;
-      if (!scanned) {
+      if (!state.issues) {
         el = buildUnscannedCard(product);
-      } else if (issueSkus.has(product.sku)) {
-        el = buildGhostCard(product);
+      } else if (state.issues.has(product.sku)) {
+        el = buildGhostCard(product, state.issues.get(product.sku));
       } else {
         el = buildProductCard(product);
       }
@@ -281,39 +281,59 @@
   }
 
   /* ─── Event handlers ─────────────────────────────────────────── */
-  btnScan.addEventListener('click', function () {
-    state.scanned = true;
-    const issues = audit();
-    renderCards(true);
-    updateStatus(issues);
+  async function scanCatalog(replacement = null) {
+    if (state.busy) return;
+    const generation = ++state.generation;
+    state.busy = true;
+    btnScan.disabled = true;
+    syncApplyButton();
+    statusEl.hidden = false;
+    statusEl.className = 'status-badge';
+    statusEl.textContent = 'Scanning photos…';
+    const candidate = replacement
+      ? state.catalog.map(p => p.sku === replacement.sku ? { ...p, image: replacement.image } : p)
+      : state.catalog;
+    let issues = await inspectCatalog(candidate);
+    if (generation !== state.generation) return;
+    let note = '';
+    if (replacement && issues.has(replacement.sku)) {
+      issues = await inspectCatalog(state.catalog);
+      if (generation !== state.generation) return;
+      note = ' · Replacement photo could not load';
+    } else {
+      state.catalog = candidate;
+    }
+    if (replacement || !issues.has(state.selected?.sku)) state.selected = null;
+    state.issues = issues;
+    state.busy = false;
+    btnScan.disabled = false;
+    renderCards();
+    updateStatus(issues, note);
+    if (replacement) btnScan.focus({ preventScroll: true });
     const firstGhost = grid.querySelector('.card--ghost');
     if (firstGhost && firstGhost.getBoundingClientRect().top >= window.innerHeight) {
       firstGhost.scrollIntoView({ block: 'center' });
     }
-  });
+  }
 
-  btnApply.addEventListener('click', function () {
-    if (!state.selected) return;
-    applyFix(state.selected.sku, state.selected.image);
-    state.scanned = true;
-    const issues = audit();
-    renderCards(true);
-    updateStatus(issues);
-    btnScan.focus({ preventScroll: true });
+  btnScan.addEventListener('click', () => scanCatalog());
+  btnApply.addEventListener('click', () => {
+    if (state.selected) scanCatalog(state.selected);
   });
 
   btnReset.addEventListener('click', function () {
     reset();
-    renderCards(false);
+    renderCards();
     hideStatus();
   });
 
   /* ─── Init ───────────────────────────────────────────────────── */
   fetchCatalog()
     .then(function () {
-      renderCards(false);
+      renderCards();
       document.getElementById('listing-count').textContent = state.catalog.length + ' listings';
       btnScan.disabled = false;
+      btnReset.disabled = false;
     })
     .catch(function (err) {
       grid.textContent = 'Could not load the catalog. Reload the page to try again.';

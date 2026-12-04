@@ -8,6 +8,10 @@ From this folder, with Node.js installed, run `npm start` and open [Ghost Catalo
 
 Click **Scan catalog**, select the lantern thumbnail, then click **Apply fix**. The counter drops from 1 to 0. Click **Reset demo** and scan again to recover the original issue.
 
+Choose **Try the broken-link example** to load a second scenario. Wisp Lantern has an image path, but the file is unavailable. The audit labels it **Broken image link**. A replacement closes the issue only after the browser decodes the new photo.
+
+For a static host, run `npm run build` and publish the contents of `dist/`. Relative asset paths support hosting under a project subdirectory.
+
 ## The sample catalog
 
 `catalog.json` contains six fictional products with unique SKUs. Each image path is relative to the project root. Wisp Lantern (GC-103) starts with a null image. Its replacement photo is bundled locally and listed under `sampleFixes`.
@@ -25,6 +29,8 @@ Click **Scan catalog**, select the lantern thumbnail, then click **Apply fix**. 
 ## Built with Kiro
 
 We used Kiro CLI 3.8.1 locally. In Spec mode, Kiro read the sample catalog and project brief, then worked through the audit requirements. The same Kiro session produced the [requirements](.kiro/specs/catalog-audit/requirements.md), [design](.kiro/specs/catalog-audit/design.md), [tasks](.kiro/specs/catalog-audit/tasks.md) and the HTML, CSS and JavaScript that implement the feature. Kiro returned the files as text when its headless session required approval to write them. Codex saved them, supplied the local server and seed assets, and refined the layout and keyboard flow during browser testing.
+
+Kiro also drafted the [image-loading spec](.kiro/specs/catalog-audit/image-loading.md) and the [browser image validator](public/image-audit.js). Codex integrated the validator, reviewed URL handling, and added the second demo scenario.
 
 <details>
 <summary>Product artwork credits and prompts</summary>

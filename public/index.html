@@ -10,7 +10,7 @@
   <header class="site-header">
     <div class="site-header__inner">
       <h1 class="site-header__name"><em>Ghost</em> Catalog</h1>
-      <p class="site-header__sub">Find missing product photos and restore them before publishing.</p>
+      <p class="site-header__sub">Find missing or broken product photos and restore them before publishing.</p>
     </div>
   </header>
 
@@ -34,7 +34,7 @@
         <button id="btn-apply" class="btn btn--secondary" type="button" disabled>
           Apply fix
         </button>
-        <button id="btn-reset" class="btn btn--ghost" type="button">
+        <button id="btn-reset" class="btn btn--ghost" type="button" disabled>
           Reset demo
         </button>
       </div>
@@ -42,8 +42,9 @@
 
     <section class="grid" id="product-grid" aria-label="Product listings">
     </section>
+    <p class="example-link"><a id="switch-example" href="?example=broken-link">Try the broken-link example</a></p>
   </main>
 
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

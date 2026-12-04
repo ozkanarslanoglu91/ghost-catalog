@@ -76,6 +76,8 @@ img { display: block; max-width: 100%; }
   color: #cdc0b1;
 }
 .site-header__name em { color: #efd7ae; font-weight: normal; }
+.example-link { margin-top: 1.2rem; font-size: 0.9rem; }
+.example-link a { color: #efd7ae; text-underline-offset: 0.2em; }
 
 /* ─── Main layout ───────────────────────────────────────────────── */
 .main {
