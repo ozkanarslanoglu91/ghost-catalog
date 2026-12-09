@@ -51,9 +51,15 @@
       <div class="results-header">
         <div><h2 id="result-name" tabindex="-1"></h2><p id="counts" role="status" aria-live="polite"></p></div>
         <div class="result-actions">
+          <button id="guided-repair" class="btn btn--primary" type="button" hidden>Start guided repair</button>
           <button id="verify" class="btn btn--primary" type="button" hidden>Verify exported CSV</button>
+          <button id="download-report" class="btn btn--secondary" type="button" hidden>Download report (.json)</button>
           <button id="download" class="btn btn--secondary" type="button">Download updated CSV</button>
         </div>
+      </div>
+      <div id="guided-bar" class="guided-bar" hidden>
+        <p id="guided-status" class="guided-status" role="status" aria-live="polite"></p>
+        <button id="guided-stop" class="btn btn--ghost" type="button">Stop guided repair</button>
       </div>
       <ul id="rows" class="product-rows" aria-label="Catalog products"></ul>
     </section>
@@ -76,8 +82,12 @@
         <label for="replacement">Replacement photo</label>
         <div class="editor-controls">
           <select class="repair-select" id="replacement"><option value="">Choose a file…</option></select>
-          <button class="btn btn--primary apply" type="button" disabled>Apply fix</button>
-          <button class="btn btn--ghost cancel" type="button">Cancel</button>
+          <div class="editor-buttons">
+            <button class="btn btn--primary apply" type="button" disabled>Apply fix</button>
+            <button class="btn btn--ghost skip" type="button" hidden>Skip row</button>
+            <button class="btn btn--ghost stop" type="button" hidden>Stop guided repair</button>
+            <button class="btn btn--ghost cancel" type="button">Cancel</button>
+          </div>
         </div>
         <img class="repair-preview" alt="Selected replacement photo" hidden>
         <p class="repair-note" role="status"></p>

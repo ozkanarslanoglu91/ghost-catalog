@@ -1,5 +1,11 @@
 import { parseCatalogCsv, serializeCatalogCsv } from './catalog-csv.js';
 import { PhotoFolder, exportPhotoPath } from './local-photos.js';
+import {
+  RepairSession,
+  reopenCatalogExport,
+  reportFileName,
+  isFreshOperation
+} from './repair-session.js';
 
 const byId = id => document.getElementById(id);
 const csvInput = byId('csv');
@@ -10,9 +16,16 @@ const scan = byId('scan-files');
 const rows = byId('rows');
 const sampleMode = new URLSearchParams(location.search).has('sample');
 const verify = byId('verify');
+const guidedRepairBtn = byId('guided-repair');
+const downloadReportBtn = byId('download-report');
+const guidedBar = byId('guided-bar');
+const guidedStatus = byId('guided-status');
+const guidedStopBtn = byId('guided-stop');
+
 let samplePhotos;
-let catalog;
-let editor;
+let catalog = null;
+let session = null;
+let editor = null;
 let generation = 0;
 
 function fromTemplate(id) {
@@ -34,10 +47,36 @@ function closeEditor() {
   editor = null;
 }
 
+function resetSession() {
+  closeEditor();
+  if (catalog) {
+    for (const url of catalog.urls.values()) URL.revokeObjectURL(url);
+  }
+  catalog = null;
+  session = null;
+  rows.replaceChildren();
+  results.hidden = true;
+  verify.hidden = true;
+  verify.disabled = false;
+  verify.textContent = 'Verify exported CSV';
+  guidedRepairBtn.hidden = true;
+  downloadReportBtn.hidden = true;
+  guidedBar.hidden = true;
+  guidedStatus.textContent = '';
+}
+
 function updateCounts() {
+  if (!catalog || !session) return;
   const issues = catalog.issues;
   const total = catalog.products.length;
-  verify.hidden = !sampleMode || issues > 0 || catalog.verified;
+  const hasProducts = total > 0;
+  verify.hidden = !hasProducts || catalog.verified;
+  verify.textContent = session.verification.count > 0 ? 'Re-verify exported CSV' : 'Verify exported CSV';
+  verify.classList.toggle('btn--primary', issues === 0);
+  verify.classList.toggle('btn--secondary', issues > 0);
+  guidedRepairBtn.hidden = issues === 0 || session.guided.active;
+  downloadReportBtn.hidden = false;
+  guidedBar.hidden = !session.guided.active;
   byId('counts').textContent = total + (total === 1 ? ' product' : ' products') +
     ' · ' + issues + (issues === 1 ? ' image issue' : ' image issues');
 }
@@ -45,7 +84,8 @@ function updateCounts() {
 function showOutcome(line, product) {
   line.querySelector('.path').textContent = product.cells[catalog.doc.columns.image] || '—';
   const status = line.querySelector('.row-status');
-  status.textContent = product.check.issue || 'Photo verified';
+  const pendingVerification = session.entries.get(product.index)?.currentStatus === 'applied';
+  status.textContent = product.check.issue || (pendingVerification ? 'Repair applied' : 'Photo verified');
   status.classList.toggle('good', !product.check.issue);
   line.querySelector('.repair').hidden = !product.check.issue;
   const image = line.querySelector('.row-photo img');
@@ -61,64 +101,187 @@ function showOutcome(line, product) {
 async function preview(current) {
   const path = current.select.value;
   const revision = ++current.revision;
+  const activeSession = current.session;
+  const version = current.generation;
   releasePreview();
   current.apply.disabled = true;
   current.preview.hidden = true;
   current.preview.removeAttribute('src');
   current.note.textContent = path ? 'Checking photo…' : '';
-  if (!path) return;
+  if (!path || !catalog || !activeSession) return;
   const valid = await catalog.folder.readable(path);
-  if (editor !== current || current.revision !== revision) return;
+  if (
+    !isFreshOperation({
+      operationToken: version,
+      currentToken: generation,
+      session: activeSession,
+      activeSession: session
+    }) ||
+    editor !== current ||
+    current.revision !== revision
+  ) {
+    return;
+  }
   if (!valid) {
     current.note.textContent = 'This file could not be read as an image. Choose another photo.';
     return;
   }
-  current.url = URL.createObjectURL(catalog.folder.files.get(path));
+  const file = catalog.folder.files.get(path);
+  if (!file) return;
+  current.url = URL.createObjectURL(file);
   current.preview.src = current.url;
   current.preview.hidden = false;
   current.note.textContent = 'Photo ready to apply.';
   current.apply.disabled = false;
 }
 
-function editProduct(line, product, button) {
+function handleGuidedStep(step) {
+  if (!session || !catalog) return;
+  if (!step.done) {
+    const target = step.product;
+    const line = catalog.rowElements.get(target.index);
+    if (!line) return;
+    const repairBtn = line.querySelector('.repair');
+    const name = target.cells[catalog.doc.columns.name] || 'Unnamed product';
+    const sku = target.cells[catalog.doc.columns.sku] || '—';
+    guidedStatus.textContent = 'Guided repair · ' + step.stepIndex + ' of ' + step.totalInPass +
+      ' · Row ' + (target.index + 2) + ' (' + name + ', SKU ' + sku + ')';
+    updateCounts();
+    editProduct(line, target, repairBtn, { guided: true });
+    return;
+  }
+
+  guidedStatus.textContent = '';
+  updateCounts();
+  if (step.openCount === 0) {
+    note.textContent = 'Guided repair complete. All product photos are verified locally; verify the exported CSV to confirm.';
+    if (!verify.hidden) verify.focus();
+    else byId('download').focus();
+  } else {
+    note.textContent = 'Guided repair finished. ' + step.openCount +
+      (step.openCount === 1 ? ' unresolved row remains open.' : ' unresolved rows remain open.');
+    if (!guidedRepairBtn.hidden) guidedRepairBtn.focus();
+    else byId('result-name').focus();
+  }
+}
+
+function stopGuidedRepair({ silent = false, returnFocus = false } = {}) {
+  closeEditor();
+  if (session) session.stopGuided();
+  guidedStatus.textContent = '';
+  if (catalog && session) updateCounts();
+  if (!silent && catalog) {
+    const open = catalog.issues;
+    note.textContent = open
+      ? 'Guided repair stopped. ' + open + (open === 1 ? ' image issue remains open.' : ' image issues remain open.')
+      : 'Guided repair stopped.';
+  }
+  if (returnFocus) {
+    if (!guidedRepairBtn.hidden) guidedRepairBtn.focus();
+    else byId('result-name').focus();
+  }
+}
+
+function editProduct(line, product, button, { guided = false } = {}) {
+  if (!guided && session?.guided.active) {
+    stopGuidedRepair({ silent: true });
+  }
   closeEditor();
   const panel = fromTemplate('editor-template');
   const current = {
-    panel, button, revision: 0, select: panel.querySelector('select'),
-    apply: panel.querySelector('.apply'), preview: panel.querySelector('img'),
+    panel,
+    button,
+    line,
+    product,
+    guided,
+    session,
+    generation,
+    revision: 0,
+    select: panel.querySelector('select'),
+    apply: panel.querySelector('.apply'),
+    skip: panel.querySelector('.skip'),
+    stop: panel.querySelector('.stop'),
+    cancel: panel.querySelector('.cancel'),
+    preview: panel.querySelector('img'),
     note: panel.querySelector('.repair-note')
   };
   editor = current;
+  current.skip.hidden = !guided;
+  current.stop.hidden = !guided;
+  current.cancel.hidden = guided;
+
   const paths = catalog.folder.paths;
   const matches = product.check.matches || [];
-  if (matches.length) current.note.textContent = 'Multiple matches: ' + matches.join(', ') + '. Choose the intended file.';
+  if (matches.length) {
+    current.note.textContent = 'Multiple matches: ' + matches.join(', ') + '. Choose the intended file.';
+  }
   const options = document.createDocumentFragment();
   for (const path of paths) options.append(new Option(path, path));
   current.select.append(options);
+
   current.select.addEventListener('change', () => preview(current));
   current.apply.addEventListener('click', () => {
-    if (current.apply.disabled || editor !== current) return;
+    if (
+      current.apply.disabled ||
+      editor !== current ||
+      !isFreshOperation({
+        operationToken: current.generation,
+        currentToken: generation,
+        session: current.session,
+        activeSession: session
+      })
+    ) {
+      return;
+    }
     const path = current.select.value;
-    product.cells[catalog.doc.columns.image] = exportPhotoPath(path);
-    product.check = { path };
-    catalog.issues--;
+    session.recordFix(product, exportPhotoPath(path), path);
+    catalog.verified = false;
+    catalog.issues = session.unresolvedProducts(catalog.products).length;
     closeEditor();
     showOutcome(line, product);
     line.classList.add('photo-restored');
-    updateCounts();
-    line.querySelector('.product-title').focus();
+    if (guided && session.guided.active) {
+      handleGuidedStep(session.advanceGuided(catalog.products));
+    } else {
+      updateCounts();
+      line.querySelector('.product-title').focus();
+    }
   });
-  panel.querySelector('.cancel').addEventListener('click', () => {
+
+  current.skip.addEventListener('click', () => {
+    if (editor !== current || !session || !session.guided.active) return;
+    closeEditor();
+    handleGuidedStep(session.skipGuidedRow(product.index, catalog.products));
+  });
+
+  current.stop.addEventListener('click', () => {
+    stopGuidedRepair({ returnFocus: true });
+  });
+
+  current.cancel.addEventListener('click', () => {
     closeEditor();
     button.focus();
   });
+
+  panel.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    if (guided) stopGuidedRepair({ returnFocus: true });
+    else {
+      closeEditor();
+      button.focus();
+    }
+  });
+
   line.append(panel);
   button.setAttribute('aria-expanded', 'true');
+  if (guided) line.scrollIntoView({ block: 'nearest' });
   current.select.focus();
 }
 
 function renderResults() {
   closeEditor();
+  catalog.rowElements.clear();
   const fragment = document.createDocumentFragment();
   for (const product of catalog.products) {
     const line = fromTemplate('row-template');
@@ -133,50 +296,63 @@ function renderResults() {
     button.setAttribute('aria-expanded', 'false');
     button.addEventListener('click', () => editProduct(line, product, button));
     showOutcome(line, product);
+    catalog.rowElements.set(product.index, line);
     fragment.append(line);
   }
   rows.replaceChildren(fragment);
-  byId('result-name').textContent = catalog.file.name;
+  byId('result-name').textContent = session.fileName;
   updateCounts();
   results.hidden = false;
 }
 
 byId('sources').addEventListener('change', () => {
+  const hadSession = Boolean(catalog || session);
   generation++;
   byId('csv-name').textContent = csvInput.files[0]?.name || 'No file selected';
   const files = folderInput.files;
   byId('folder-name').textContent = files.length
     ? files[0].webkitRelativePath.split('/')[0] + ' (' + files.length + (files.length === 1 ? ' file)' : ' files)')
     : 'No folder selected';
-  closeEditor();
+  resetSession();
   results.inert = false;
   scan.disabled = false;
-  note.textContent = catalog ? 'Scan the selected files to update the results below.' : '';
+  if (hadSession) {
+    note.textContent = (csvInput.files[0] && files.length)
+      ? 'Source changed. Scan the selected files to start a new audit and report.'
+      : 'Upload cleared. Select a CSV file and photo folder to scan.';
+  } else {
+    note.textContent = '';
+  }
 });
 
 byId('sources').addEventListener('submit', event => {
   event.preventDefault();
   const file = csvInput.files[0];
-  if (file && folderInput.files.length) scanCatalog(file, folderInput.files);
+  if (!file || !folderInput.files.length) return;
+  // A second scan of the same inputs checks the working copy, including pending repairs.
+  if (catalog?.file === file) verifyCatalogExport();
+  else scanCatalog(file, folderInput.files);
 });
 
-async function scanCatalog(file, photos, verifyExport = false) {
+async function scanCatalog(file, photos) {
   const version = ++generation;
+  const sourceFiles = Array.from(photos);
   closeEditor();
+  if (session?.guided.active) {
+    session.stopGuided();
+    updateCounts();
+  }
   scan.disabled = true;
   results.inert = true;
   note.textContent = 'Reading CSV and checking photos…';
   try {
-    let doc = catalog?.file === file ? catalog.doc : null;
-    if (!doc) {
-      const bytes = await file.arrayBuffer();
-      let text;
-      try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
-      catch { throw new Error('Save the CSV in UTF-8 and select it again.'); }
-      doc = parseCatalogCsv(text);
-    }
+    const bytes = await file.arrayBuffer();
+    let text;
+    try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+    catch { throw new Error('Save the CSV in UTF-8 and select it again.'); }
+    const doc = parseCatalogCsv(text);
     if (version !== generation) return;
-    const folder = new PhotoFolder(photos);
+    const folder = new PhotoFolder(sourceFiles);
     const products = [];
     doc.rows.forEach((cells, index) => { if (cells.length) products.push({ cells, index }); });
     let next = 0;
@@ -190,13 +366,20 @@ async function scanCatalog(file, photos, verifyExport = false) {
     if (version !== generation) return;
     if (catalog) for (const url of catalog.urls.values()) URL.revokeObjectURL(url);
     const issues = products.filter(p => p.check.issue).length;
-    catalog = { file, doc, folder, products, urls: new Map(), issues, verified: verifyExport && issues === 0 };
+    session = new RepairSession({ fileName: file.name, doc, products });
+    catalog = {
+      file,
+      doc,
+      folder,
+      sourceFiles,
+      products,
+      urls: new Map(),
+      rowElements: new Map(),
+      issues,
+      verified: false
+    };
     renderResults();
-    if (catalog.verified) {
-      note.textContent = 'Export verified. The CSV was reopened and all photos passed a fresh scan.';
-    } else {
-      note.textContent = products.length ? 'Scan complete.' : 'The CSV contains headers but no products.';
-    }
+    note.textContent = products.length ? 'Scan complete.' : 'The CSV contains headers but no products.';
   } catch (error) {
     if (version !== generation) return;
     note.textContent = error.message + (catalog ? ' The previous catalog is still open.' : '');
@@ -208,19 +391,137 @@ async function scanCatalog(file, photos, verifyExport = false) {
   }
 }
 
+async function verifyCatalogExport() {
+  if (!catalog || !session) return;
+  const activeSession = session;
+  const version = ++generation;
+  closeEditor();
+  if (session.guided.active) {
+    session.stopGuided();
+    updateCounts();
+  }
+
+  const startedOnVerify = document.activeElement === verify;
+  let focusMovedDuringVerify = false;
+  const onFocusIn = event => {
+    if (event.target !== verify) focusMovedDuringVerify = true;
+  };
+  document.addEventListener('focusin', onFocusIn);
+
+  scan.disabled = true;
+  verify.disabled = true;
+  results.inert = true;
+  note.textContent = 'Verifying exported CSV and re-decoding photos…';
+
+  try {
+    const reopened = await reopenCatalogExport({
+      doc: catalog.doc,
+      files: catalog.sourceFiles,
+      shouldContinue: () =>
+        isFreshOperation({
+          operationToken: version,
+          currentToken: generation,
+          session: activeSession,
+          activeSession: session
+        })
+    });
+    if (!reopened || generation !== version || session !== activeSession) return;
+
+    for (const url of catalog.urls.values()) URL.revokeObjectURL(url);
+    session.syncAfterVerify(reopened.products, reopened.doc.columns);
+    catalog = {
+      file: catalog.file,
+      doc: reopened.doc,
+      folder: reopened.folder,
+      sourceFiles: catalog.sourceFiles,
+      products: reopened.products,
+      urls: new Map(),
+      rowElements: new Map(),
+      issues: reopened.issues,
+      verified: reopened.issues === 0
+    };
+    renderResults();
+    if (reopened.issues === 0) {
+      note.textContent = 'Export verified. The CSV was reopened and all photos passed a fresh scan.';
+    } else {
+      note.textContent = 'Partial export verified. ' + reopened.issues +
+        (reopened.issues === 1 ? ' image issue remains open.' : ' image issues remain open.');
+    }
+  } catch (error) {
+    if (
+      !isFreshOperation({
+        operationToken: version,
+        currentToken: generation,
+        session: activeSession,
+        activeSession: session
+      })
+    ) {
+      return;
+    }
+    note.textContent = error.message || 'Could not verify the exported CSV.';
+  } finally {
+    document.removeEventListener('focusin', onFocusIn);
+    if (
+      isFreshOperation({
+        operationToken: version,
+        currentToken: generation,
+        session: activeSession,
+        activeSession: session
+      })
+    ) {
+      results.inert = false;
+      scan.disabled = false;
+      verify.disabled = false;
+      if (
+        !focusMovedDuringVerify &&
+        startedOnVerify &&
+        (document.activeElement === document.body || document.activeElement === verify)
+      ) {
+        if (!verify.hidden) verify.focus();
+        else byId('result-name').focus();
+      }
+    }
+  }
+}
+
 function exportedFile() {
-  const name = sampleMode ? 'catalog-updated.csv' : catalog.file.name.replace(/\.(?:csv|tsv)$/i, '') + '-updated.csv';
+  const baseName = session?.fileName || catalog.file.name;
+  const name = sampleMode
+    ? 'catalog-updated.csv'
+    : baseName.replace(/\.(?:csv|tsv)$/i, '') + '-updated.csv';
   return new File([serializeCatalogCsv(catalog.doc)], name, { type: 'text/csv;charset=utf-8' });
 }
 
-verify.addEventListener('click', async () => {
-  await scanCatalog(exportedFile(), samplePhotos, true);
-  if (verify.hidden && document.activeElement === document.body) byId('result-name').focus();
+guidedRepairBtn.addEventListener('click', () => {
+  if (!catalog || !session) return;
+  const firstStep = session.startGuided(catalog.products);
+  handleGuidedStep(firstStep);
+});
+
+guidedStopBtn.addEventListener('click', () => {
+  stopGuidedRepair({ returnFocus: true });
+});
+
+verify.addEventListener('click', () => {
+  verifyCatalogExport();
+});
+
+downloadReportBtn.addEventListener('click', () => {
+  if (!catalog || !session) return;
+  const report = session.buildReport();
+  const file = new File(
+    [JSON.stringify(report, null, 2)],
+    reportFileName(session.fileName, sampleMode),
+    { type: 'application/json;charset=utf-8' }
+  );
+  downloadFile(file);
 });
 
 byId('download').addEventListener('click', () => {
-  if (!catalog) return;
-  const file = exportedFile();
+  if (catalog) downloadFile(exportedFile());
+});
+
+function downloadFile(file) {
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
@@ -229,7 +530,7 @@ byId('download').addEventListener('click', () => {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
 
 async function openSample() {
   byId('sources').hidden = true;
