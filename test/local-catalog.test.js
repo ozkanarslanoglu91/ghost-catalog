@@ -3,6 +3,19 @@ import assert from 'node:assert/strict';
 import { parseCatalogCsv, serializeCatalogCsv } from '../public/catalog-csv.js';
 import { PhotoFolder, exportPhotoPath } from '../public/local-photos.js';
 import { RepairSession, reopenCatalogExport, reportFileName, isFreshOperation } from '../public/repair-session.js';
+import { crc32 } from '../public/xlsx-writer.js';
+import {
+  GOOGLE_URLS,
+  XLSX_MIME_TYPE,
+  LOCAL_GEMINI_OPTIONS,
+  workbookFileName,
+  createSheetsWorkbookBytes,
+  buildGeminiAggregateBrief,
+  canShareWorkbookFile,
+  shareWorkbookFile,
+  checkLocalGeminiAvailability,
+  runLocalGeminiBrief
+} from '../public/google-tools.js';
 import { sampleDataModule } from '../scripts/sample-data.mjs';
 
 test('repairing one duplicate SKU preserves CSV dialect and other cell values', () => {
@@ -341,4 +354,362 @@ test('bundled sample catalog supports partial verification then full re-verifica
     verified: 2,
     open: 0
   });
+});
+
+function readZipStoreEntries(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let eocdOffset = -1;
+  for (let i = bytes.length - 22; i >= 0; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  assert.ok(eocdOffset >= 0, 'ZIP EOCD signature present');
+  const entryCount = view.getUint16(eocdOffset + 10, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  const files = new Map();
+  let ptr = cdOffset;
+  for (let i = 0; i < entryCount; i++) {
+    assert.equal(view.getUint32(ptr, true), 0x02014b50);
+    const method = view.getUint16(ptr + 10, true);
+    assert.equal(method, 0); // STORE
+    const expectedCrc = view.getUint32(ptr + 16, true);
+    const size = view.getUint32(ptr + 20, true);
+    const nameLen = view.getUint16(ptr + 28, true);
+    const extraLen = view.getUint16(ptr + 30, true);
+    const commentLen = view.getUint16(ptr + 32, true);
+    const localOffset = view.getUint32(ptr + 42, true);
+    const name = decoder.decode(bytes.subarray(ptr + 46, ptr + 46 + nameLen));
+    assert.equal(view.getUint32(localOffset, true), 0x04034b50);
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const payload = bytes.subarray(dataStart, dataStart + size);
+    assert.equal(crc32(payload), expectedCrc);
+    files.set(name, decoder.decode(payload));
+    ptr += 46 + nameLen + extraLen + commentLen;
+  }
+  return files;
+}
+
+test('Google Sheets XLSX writer creates valid Summary and Issues tabs with literal strings, numeric counts, Unicode, newlines, and zero-issue header', () => {
+  const zeroIssuesReport = {
+    fileName: 'clean.csv',
+    generatedAt: '2026-12-08T18:30:00.000Z',
+    totalProducts: 4,
+    exportVerified: true,
+    verification: { count: 1, lastVerifiedAt: '2026-12-08T18:29:00.000Z', partial: false, remainingIssues: 0 },
+    totals: { initiallyBroken: 0, fixed: 0, appliedOnly: 0, verified: 0, open: 0 },
+    rows: []
+  };
+  const cleanFiles = readZipStoreEntries(createSheetsWorkbookBytes(zeroIssuesReport));
+  assert.match(cleanFiles.get('xl/workbook.xml'), /<sheet name="Summary" sheetId="1" r:id="rId1"\/>/);
+  assert.match(cleanFiles.get('xl/workbook.xml'), /<sheet name="Issues" sheetId="2" r:id="rId2"\/>/);
+  const cleanIssuesXml = cleanFiles.get('xl/worksheets/sheet2.xml');
+  assert.match(cleanIssuesXml, /<row r="1">.*Original issue.*Current status.*<\/row>/);
+  assert.equal(cleanIssuesXml.includes('<row r="2">'), false);
+
+  const report = {
+    fileName: 'café-catalog.csv',
+    generatedAt: '2026-12-08T18:31:00.000Z',
+    totalProducts: 12,
+    exportVerified: false,
+    verification: { count: 1, lastVerifiedAt: '2026-12-08T18:30:30.000Z', partial: true, remainingIssues: 2 },
+    totals: { initiallyBroken: 3, fixed: 1, appliedOnly: 0, verified: 1, open: 2 },
+    rows: [
+      {
+        rowIndex: 0,
+        rowNumber: 2,
+        sku: '0008',
+        name: '=SUM(A1) & "Café" <tag>\nLine 2 \'日本語\'',
+        originalImage: '',
+        originalIssue: 'Missing image',
+        currentImage: './=lantern.jpg',
+        currentIssue: null,
+        currentStatus: 'verified',
+        verificationStatus: 'verified'
+      },
+      {
+        rowIndex: 1,
+        rowNumber: 3,
+        sku: '0001',
+        name: '+123-Formula @test',
+        originalImage: 'bad&img.jpg',
+        originalIssue: 'Unreadable image',
+        currentImage: 'bad&img.jpg',
+        currentIssue: 'Unreadable image',
+        currentStatus: 'open',
+        verificationStatus: 'failed'
+      }
+    ]
+  };
+
+  const files = readZipStoreEntries(createSheetsWorkbookBytes(report));
+  const summaryXml = files.get('xl/worksheets/sheet1.xml');
+  const issuesXml = files.get('xl/worksheets/sheet2.xml');
+  const stylesXml = files.get('xl/styles.xml');
+
+  assert.match(stylesXml, /<xf numFmtId="49"[^>]*applyNumberFormat="1"/);
+  assert.match(summaryXml, /<c r="B4" t="n"><v>12<\/v><\/c>/);
+  assert.match(summaryXml, /<c r="B5" t="n"><v>3<\/v><\/c>/);
+  assert.match(issuesXml, /<c r="A2" t="n"><v>2<\/v><\/c>/);
+  assert.match(issuesXml, /<c r="B2" t="inlineStr" s="2"><is><t>0008<\/t><\/is><\/c>/);
+  assert.match(
+    issuesXml,
+    /<c r="C2" t="inlineStr" s="2"><is><t xml:space="preserve">=SUM\(A1\) &amp; &quot;Café&quot; &lt;tag&gt;\nLine 2 &apos;日本語&apos;<\/t><\/is><\/c>/
+  );
+  assert.match(issuesXml, /<c r="C3" t="inlineStr" s="2"><is><t>\+123-Formula @test<\/t><\/is><\/c>/);
+  assert.equal(issuesXml.includes('<f>'), false);
+  assert.equal(workbookFileName('catalog.csv', true), 'catalog-audit.xlsx');
+  assert.equal(workbookFileName('my-store.tsv', false), 'my-store-audit.xlsx');
+});
+
+test('Gemini aggregate brief contains only counts and fixed built-in labels with no raw catalog data, and official URLs carry no data', () => {
+  const report = {
+    fileName: 'secret-vendor-catalog-2026.csv',
+    generatedAt: '2026-12-08T18:35:00.000Z',
+    totalProducts: 10,
+    exportVerified: false,
+    verification: { count: 1, lastVerifiedAt: '2026-12-08T18:34:00.000Z', partial: true, remainingIssues: 2 },
+    totals: { initiallyBroken: 3, fixed: 1, appliedOnly: 1, verified: 0, open: 2 },
+    rows: [
+      {
+        rowIndex: 0,
+        rowNumber: 2,
+        sku: 'SECRET-SKU-0099',
+        name: 'Private Product Alpha',
+        originalImage: 'private-folder/alpha-photo.jpg',
+        originalIssue: 'Missing image',
+        currentImage: 'private-folder/fixed-alpha.jpg',
+        currentIssue: null,
+        currentStatus: 'applied',
+        verificationStatus: 'unverified'
+      },
+      {
+        rowIndex: 1,
+        rowNumber: 3,
+        sku: 'SECRET-SKU-0100',
+        name: 'Private Product Beta',
+        originalImage: 'secret/beta.jpg',
+        originalIssue: 'Unreadable image',
+        currentImage: 'secret/beta.jpg',
+        currentIssue: 'Unreadable image',
+        currentStatus: 'open',
+        verificationStatus: 'failed'
+      },
+      {
+        rowIndex: 2,
+        rowNumber: 4,
+        sku: 'SECRET-SKU-0101',
+        name: 'Private Product Gamma',
+        originalImage: 'secret/gamma.jpg',
+        originalIssue: 'Custom raw leak string',
+        currentImage: 'secret/gamma.jpg',
+        currentIssue: 'Custom raw leak string',
+        currentStatus: 'open',
+        verificationStatus: 'failed'
+      }
+    ]
+  };
+
+  const brief = buildGeminiAggregateBrief(report);
+  assert.match(brief, /Total products scanned: 10/);
+  assert.match(brief, /Rows with initial photo issues: 3/);
+  assert.match(brief, /Repaired rows: 1 \(0 independently verified, 1 applied pending CSV verification\)/);
+  assert.match(brief, /Remaining open issues: 2/);
+  assert.match(brief, /- Missing image: 1/);
+  assert.match(brief, /- Unreadable image: 1/);
+  assert.match(brief, /- Other image issue: 1/);
+
+  for (const forbidden of [
+    'secret-vendor-catalog-2026.csv',
+    'SECRET-SKU-0099',
+    'SECRET-SKU-0100',
+    'SECRET-SKU-0101',
+    'Private Product',
+    'private-folder',
+    'alpha-photo',
+    'beta.jpg',
+    'gamma.jpg',
+    'Custom raw leak string'
+  ]) {
+    assert.equal(brief.includes(forbidden), false, `brief must not contain ${forbidden}`);
+  }
+
+  for (const url of Object.values(GOOGLE_URLS)) {
+    const parsed = new URL(url);
+    assert.equal(parsed.protocol, 'https:');
+    assert.equal(parsed.search, '');
+    assert.equal(parsed.hash, '');
+  }
+});
+
+test('Share workbook capability check and shareWorkbookFile handle support, cancellation without error, failures, and stale resets', async () => {
+  class StubFile {
+    constructor(parts, name, opts) {
+      this.parts = parts;
+      this.name = name;
+      this.type = opts?.type;
+    }
+  }
+
+  assert.equal(canShareWorkbookFile(null, StubFile), false);
+  assert.equal(canShareWorkbookFile({ share: async () => {} }, StubFile), false);
+  assert.equal(
+    canShareWorkbookFile({ share: async () => {}, canShare: () => false }, StubFile),
+    false
+  );
+  assert.equal(
+    canShareWorkbookFile({
+      share: async () => {},
+      canShare: ({ files }) => {
+        assert.equal(files.length, 1);
+        assert.equal(files[0].type, XLSX_MIME_TYPE);
+        return true;
+      }
+    }, StubFile),
+    true
+  );
+
+  const file = new StubFile([new Uint8Array([1, 2])], 'catalog-audit.xlsx', { type: XLSX_MIME_TYPE });
+
+  // Successful share
+  const shared = await shareWorkbookFile({
+    file,
+    nav: {
+      share: async payload => {
+        assert.equal(payload.files[0], file);
+        assert.equal(payload.title, 'catalog-audit.xlsx');
+      }
+    }
+  });
+  assert.deepEqual(shared, { status: 'shared' });
+
+  // User cancelled share (AbortError) must not report an error
+  const cancelled = await shareWorkbookFile({
+    file,
+    nav: {
+      share: async () => {
+        const err = new Error('Share cancelled');
+        err.name = 'AbortError';
+        throw err;
+      }
+    }
+  });
+  assert.deepEqual(cancelled, { status: 'cancelled' });
+
+  // Non-abort share error falls back cleanly
+  const errored = await shareWorkbookFile({
+    file,
+    nav: {
+      share: async () => {
+        throw new Error('Share target failed');
+      }
+    }
+  });
+  assert.equal(errored.status, 'error');
+  assert.match(errored.message, /Download for Google Sheets/);
+
+  // Stale session during share
+  let fresh = true;
+  const stale = await shareWorkbookFile({
+    file,
+    nav: {
+      share: async () => {
+        fresh = false;
+      }
+    },
+    isFresh: () => fresh
+  });
+  assert.deepEqual(stale, { status: 'stale' });
+});
+
+test('Chrome built-in Gemini Nano checks available-only, prompts exact brief, destroys session, and guards against errors and stale resets', async () => {
+  assert.equal(await checkLocalGeminiAvailability(undefined), false);
+
+  // Must not trigger download/create when status is downloadable/downloading/unavailable
+  for (const status of ['downloadable', 'downloading', 'unavailable']) {
+    let created = false;
+    const ok = await checkLocalGeminiAvailability({
+      availability: async opts => {
+        assert.deepEqual(opts, LOCAL_GEMINI_OPTIONS);
+        return status;
+      },
+      create: async () => {
+        created = true;
+        return {};
+      }
+    });
+    assert.equal(ok, false);
+    assert.equal(created, false);
+  }
+
+  // Happy path: available -> create -> prompt(exact brief) -> destroy
+  let destroyed = 0;
+  let promptedWith = null;
+  const brief = 'Catalog photo audit summary (aggregate counts only)...';
+  const success = await runLocalGeminiBrief({
+    brief,
+    LanguageModelCtor: {
+      availability: async () => 'available',
+      create: async opts => {
+        assert.deepEqual(opts, LOCAL_GEMINI_OPTIONS);
+        return {
+          prompt: async input => {
+            promptedWith = input;
+            return 'Checklist item 1';
+          },
+          destroy: () => {
+            destroyed++;
+          }
+        };
+      }
+    }
+  });
+  assert.deepEqual(success, { status: 'ok', text: 'Checklist item 1' });
+  assert.equal(promptedWith, brief);
+  assert.equal(destroyed, 1);
+
+  // Runtime failure still destroys session and returns clean error
+  let errorDestroyed = 0;
+  const failed = await runLocalGeminiBrief({
+    brief,
+    LanguageModelCtor: {
+      availability: async () => 'available',
+      create: async () => ({
+        prompt: async () => {
+          throw new Error('Inference error');
+        },
+        destroy: () => {
+          errorDestroyed++;
+        }
+      })
+    }
+  });
+  assert.equal(failed.status, 'error');
+  assert.equal(errorDestroyed, 1);
+
+  // Stale reset/repair/verification during prompt still destroys session and suppresses stale result
+  let fresh = true;
+  let staleDestroyed = 0;
+  const stale = await runLocalGeminiBrief({
+    brief,
+    isFresh: () => fresh,
+    LanguageModelCtor: {
+      availability: async () => 'available',
+      create: async () => ({
+        prompt: async () => {
+          fresh = false;
+          return 'Stale answer';
+        },
+        destroy: () => {
+          staleDestroyed++;
+        }
+      })
+    }
+  });
+  assert.deepEqual(stale, { status: 'stale' });
+  assert.equal(staleDestroyed, 1);
 });

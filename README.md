@@ -30,6 +30,12 @@ For a single row, select **Repair**, choose a photo and select **Apply fix** aft
 
 **Verify exported CSV** reopens the current CSV and decodes its referenced photos again. You can verify after any number of repairs. **Download report (.json)** lists the original issues, applied repairs and independently verified repairs by CSV row, including when SKUs repeat. **Download updated CSV** saves the corrected catalog. Extra columns, leading zeros, quoted data, blank records, UTF-8 BOM and record line endings survive export. All processing takes place in your browser.
 
+### Use the report with Google tools
+
+Open **Google tools** after a scan. **Download for Google Sheets (.xlsx)** creates a workbook with a summary and one issue per original CSV row. Open it in Google Sheets via **File → Import → Upload**, or upload it to Drive. On devices with compatible file sharing, **Share workbook** opens the device’s share menu. The workbook includes product details, so choose its destination accordingly.
+
+For a suggested repair checklist, review the counts and issue categories in the Gemini brief. Use **Copy aggregate brief** and paste it into Gemini, or choose **Run Gemini on this device** when Chrome has its local model ready. The brief omits product names, SKUs, filenames and photos.
+
 Kiro CLI drafted the [CSV import spec](.kiro/specs/local-csv-catalog/requirements.md) and CSV parsing and serialization code. Codex integrated the local photo checks and repair interface and refined the parser for round-trip fidelity.
 
 ## The sample catalog

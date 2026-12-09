@@ -61,6 +61,42 @@
         <p id="guided-status" class="guided-status" role="status" aria-live="polite"></p>
         <button id="guided-stop" class="btn btn--ghost" type="button">Stop guided repair</button>
       </div>
+      <details id="google-tools" class="google-tools" hidden>
+        <summary class="google-tools__summary">Google tools (Sheets, Drive &amp; Gemini)</summary>
+        <div class="google-tools__body">
+          <div class="google-tools__group">
+            <h3>Google Sheets &amp; Drive</h3>
+            <p class="google-tools__note">Download a local Excel workbook with Summary and Issues tabs, then upload it manually when you are ready.</p>
+            <div class="google-tools__actions">
+              <button id="download-xlsx" class="btn btn--secondary" type="button">Download for Google Sheets (.xlsx)</button>
+              <button id="share-xlsx" class="btn btn--secondary" type="button" hidden>Share workbook</button>
+              <a class="btn btn--ghost" href="https://docs.google.com/spreadsheets/" target="_blank" rel="noopener noreferrer">Open Google Sheets <span aria-hidden="true">↗</span></a>
+              <a class="btn btn--ghost" href="https://drive.google.com/" target="_blank" rel="noopener noreferrer">Open Google Drive <span aria-hidden="true">↗</span></a>
+            </div>
+            <p id="sheets-share-note" class="repair-note" role="status" aria-live="polite"></p>
+            <ol class="google-tools__steps">
+              <li><strong>Google Sheets:</strong> Choose <strong>File &gt; Import &gt; Upload</strong> and select the downloaded <code>.xlsx</code> workbook (or your updated <code>.csv</code>).</li>
+              <li><strong>Google Drive:</strong> Choose <strong>New &gt; File upload</strong> to save your <code>.xlsx</code>, <code>.csv</code>, or <code>.json</code> report, then double-click the <code>.xlsx</code> file to open it in Sheets.</li>
+            </ol>
+          </div>
+          <div class="google-tools__group">
+            <h3>Optional Gemini analysis</h3>
+            <p class="google-tools__note">Aggregate counts and built-in issue labels only. Product names, SKUs, image paths, and filenames are never included.</p>
+            <label class="google-tools__label" for="gemini-brief">Aggregate brief (review before copying)</label>
+            <textarea id="gemini-brief" class="gemini-brief" rows="8" readonly></textarea>
+            <div class="google-tools__actions">
+              <button id="copy-gemini-brief" class="btn btn--secondary" type="button">Copy aggregate brief</button>
+              <button id="run-local-gemini" class="btn btn--secondary" type="button" hidden>Run Gemini on this device</button>
+              <a class="btn btn--ghost" href="https://gemini.google.com/" target="_blank" rel="noopener noreferrer">Open Gemini <span aria-hidden="true">↗</span></a>
+            </div>
+            <p id="gemini-copy-note" class="repair-note" role="status" aria-live="polite"></p>
+            <div id="gemini-output-wrap" class="gemini-output-wrap" hidden>
+              <p class="google-tools__label">On-device Gemini response</p>
+              <pre id="gemini-output" class="gemini-output"></pre>
+            </div>
+          </div>
+        </div>
+      </details>
       <ul id="rows" class="product-rows" aria-label="Catalog products"></ul>
     </section>
     <template id="row-template">

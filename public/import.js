@@ -6,6 +6,16 @@ import {
   reportFileName,
   isFreshOperation
 } from './repair-session.js';
+import {
+  XLSX_MIME_TYPE,
+  workbookFileName,
+  createSheetsWorkbookBytes,
+  buildGeminiAggregateBrief,
+  canShareWorkbookFile,
+  shareWorkbookFile,
+  checkLocalGeminiAvailability,
+  runLocalGeminiBrief
+} from './google-tools.js';
 
 const byId = id => document.getElementById(id);
 const csvInput = byId('csv');
@@ -21,12 +31,25 @@ const downloadReportBtn = byId('download-report');
 const guidedBar = byId('guided-bar');
 const guidedStatus = byId('guided-status');
 const guidedStopBtn = byId('guided-stop');
+const googleTools = byId('google-tools');
+const downloadXlsxBtn = byId('download-xlsx');
+const shareXlsxBtn = byId('share-xlsx');
+const sheetsShareNote = byId('sheets-share-note');
+const geminiBriefEl = byId('gemini-brief');
+const copyGeminiBtn = byId('copy-gemini-brief');
+const runLocalGeminiBtn = byId('run-local-gemini');
+const geminiCopyNote = byId('gemini-copy-note');
+const geminiOutputWrap = byId('gemini-output-wrap');
+const geminiOutputEl = byId('gemini-output');
 
 let samplePhotos;
 let catalog = null;
 let session = null;
 let editor = null;
 let generation = 0;
+let briefRevision = 0;
+const canShareXlsx = canShareWorkbookFile();
+let canRunLocalGemini = false;
 
 function fromTemplate(id) {
   return byId(id).content.firstElementChild.cloneNode(true);
@@ -63,6 +86,18 @@ function resetSession() {
   downloadReportBtn.hidden = true;
   guidedBar.hidden = true;
   guidedStatus.textContent = '';
+  briefRevision++;
+  googleTools.open = false;
+  googleTools.hidden = true;
+  shareXlsxBtn.hidden = true;
+  shareXlsxBtn.disabled = false;
+  sheetsShareNote.textContent = '';
+  geminiBriefEl.value = '';
+  runLocalGeminiBtn.hidden = true;
+  runLocalGeminiBtn.disabled = false;
+  geminiCopyNote.textContent = '';
+  geminiOutputEl.textContent = '';
+  geminiOutputWrap.hidden = true;
 }
 
 function updateCounts() {
@@ -77,6 +112,17 @@ function updateCounts() {
   guidedRepairBtn.hidden = issues === 0 || session.guided.active;
   downloadReportBtn.hidden = false;
   guidedBar.hidden = !session.guided.active;
+  briefRevision++;
+  googleTools.hidden = false;
+  shareXlsxBtn.hidden = !canShareXlsx;
+  shareXlsxBtn.disabled = false;
+  sheetsShareNote.textContent = '';
+  geminiBriefEl.value = buildGeminiAggregateBrief(session.buildReport());
+  runLocalGeminiBtn.hidden = !canRunLocalGemini;
+  runLocalGeminiBtn.disabled = false;
+  geminiCopyNote.textContent = '';
+  geminiOutputEl.textContent = '';
+  geminiOutputWrap.hidden = true;
   byId('counts').textContent = total + (total === 1 ? ' product' : ' products') +
     ' · ' + issues + (issues === 1 ? ' image issue' : ' image issues');
 }
@@ -519,6 +565,119 @@ downloadReportBtn.addEventListener('click', () => {
 
 byId('download').addEventListener('click', () => {
   if (catalog) downloadFile(exportedFile());
+});
+
+function workbookFile() {
+  const bytes = createSheetsWorkbookBytes(session.buildReport());
+  return new File(
+    [bytes],
+    workbookFileName(session.fileName, sampleMode),
+    { type: XLSX_MIME_TYPE }
+  );
+}
+
+downloadXlsxBtn.addEventListener('click', () => {
+  if (!catalog || !session) return;
+  downloadFile(workbookFile());
+});
+
+shareXlsxBtn.addEventListener('click', async () => {
+  if (!catalog || !session || !canShareXlsx) return;
+  const activeSession = session;
+  const version = generation;
+  const revision = briefRevision;
+  const isFresh = () =>
+    isFreshOperation({
+      operationToken: version,
+      currentToken: generation,
+      session: activeSession,
+      activeSession: session
+    }) && revision === briefRevision;
+
+  shareXlsxBtn.disabled = true;
+  sheetsShareNote.textContent = '';
+  const result = await shareWorkbookFile({ file: workbookFile(), isFresh });
+  if (!isFresh()) return;
+  shareXlsxBtn.disabled = false;
+  if (result.status === 'shared') {
+    sheetsShareNote.textContent = 'Workbook shared.';
+  } else if (result.status === 'cancelled') {
+    sheetsShareNote.textContent = '';
+  } else if (result.status === 'error') {
+    sheetsShareNote.textContent = result.message;
+  }
+});
+
+copyGeminiBtn.addEventListener('click', async () => {
+  if (!catalog || !session) return;
+  const activeSession = session;
+  const version = generation;
+  const revision = briefRevision;
+  const text = geminiBriefEl.value || buildGeminiAggregateBrief(session.buildReport());
+  const isFresh = () =>
+    isFreshOperation({
+      operationToken: version,
+      currentToken: generation,
+      session: activeSession,
+      activeSession: session
+    }) && revision === briefRevision;
+
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      if (!isFresh()) return;
+      geminiCopyNote.textContent = 'Aggregate brief copied. Paste it into Gemini.';
+      return;
+    } catch {
+      if (!isFresh()) return;
+    }
+  }
+  geminiBriefEl.focus();
+  geminiBriefEl.select();
+  geminiCopyNote.textContent = 'Clipboard access is unavailable here. Press Ctrl+C or Cmd+C to copy the selected brief.';
+});
+
+runLocalGeminiBtn.addEventListener('click', async () => {
+  if (!catalog || !session || !canRunLocalGemini) return;
+  const activeSession = session;
+  const version = generation;
+  const revision = briefRevision;
+  const brief = geminiBriefEl.value;
+  const isFresh = () =>
+    isFreshOperation({
+      operationToken: version,
+      currentToken: generation,
+      session: activeSession,
+      activeSession: session
+    }) && revision === briefRevision;
+
+  runLocalGeminiBtn.disabled = true;
+  geminiOutputEl.textContent = '';
+  geminiOutputWrap.hidden = true;
+  geminiCopyNote.textContent = 'Running Gemini on this device…';
+
+  const result = await runLocalGeminiBrief({ brief, isFresh });
+  if (!isFresh()) return;
+
+  runLocalGeminiBtn.disabled = false;
+  if (result.status === 'ok') {
+    geminiOutputEl.textContent = result.text;
+    geminiOutputWrap.hidden = false;
+    geminiCopyNote.textContent = 'On-device Gemini analysis complete.';
+  } else if (result.status === 'unavailable') {
+    canRunLocalGemini = false;
+    runLocalGeminiBtn.hidden = true;
+    geminiCopyNote.textContent = 'On-device Gemini is unavailable. Copy the aggregate brief to use Gemini manually.';
+  } else if (result.status === 'error') {
+    geminiCopyNote.textContent = result.message;
+  }
+});
+
+checkLocalGeminiAvailability().then(available => {
+  canRunLocalGemini = available;
+  if (catalog && session) {
+    runLocalGeminiBtn.hidden = !available;
+  }
 });
 
 function downloadFile(file) {
