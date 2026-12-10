@@ -1,4 +1,10 @@
-import { parseCatalogCsv, serializeCatalogCsv } from './catalog-csv.js';
+import { parseCatalogCsv, serializeCatalogCsv, inspectCsvHeaders } from './catalog-csv.js';
+import {
+  getPreset,
+  detectPresetAndColumns,
+  matchPresetColumns,
+  evaluateImagePreFlight
+} from './catalog-presets.js';
 import { PhotoFolder, exportPhotoPath } from './local-photos.js';
 import {
   RepairSession,
@@ -20,6 +26,13 @@ import {
 const byId = id => document.getElementById(id);
 const csvInput = byId('csv');
 const folderInput = byId('photos');
+const mappingPanel = byId('mapping-panel');
+const presetSelect = byId('preset');
+const presetHint = byId('preset-hint');
+const mapName = byId('map-name');
+const mapSku = byId('map-sku');
+const mapImage = byId('map-image');
+const filterIssues = byId('filter-issues');
 const results = byId('results');
 const note = byId('import-note');
 const scan = byId('scan-files');
@@ -48,11 +61,98 @@ let session = null;
 let editor = null;
 let generation = 0;
 let briefRevision = 0;
+let inspectedHeaders = null;
 const canShareXlsx = canShareWorkbookFile();
 let canRunLocalGemini = false;
 
 function fromTemplate(id) {
   return byId(id).content.firstElementChild.cloneNode(true);
+}
+
+function clearMappingPanel() {
+  inspectedHeaders = null;
+  mappingPanel.hidden = true;
+  presetSelect.value = 'auto';
+  presetHint.textContent = '';
+  mapName.replaceChildren();
+  mapSku.replaceChildren();
+  mapImage.replaceChildren();
+}
+
+function updatePresetHint(presetId, { autoDetected = false } = {}) {
+  const effectiveId = presetId === 'auto' && inspectedHeaders
+    ? detectPresetAndColumns(inspectedHeaders).presetId
+    : (presetId === 'auto' ? 'generic' : presetId);
+  const preset = getPreset(effectiveId);
+  const prefix = autoDetected ? 'Detected ' : '';
+  const { minWidth, minHeight, recommendedWidth, aspectHint, maxSizeBytes } = preset.rules;
+  if (!minWidth && !minHeight && !recommendedWidth && !maxSizeBytes) {
+    presetHint.textContent = prefix + preset.label + ' · decodes files with no resolution warnings.';
+    return;
+  }
+  const parts = [prefix + preset.label];
+  parts.push('min ' + minWidth + '×' + minHeight + ' px');
+  if (recommendedWidth) parts.push('zoom ' + recommendedWidth + ' px+');
+  if (aspectHint === 'square') parts.push('near 1:1 square');
+  else if (aspectHint === 'portrait') parts.push('portrait recommended');
+  if (maxSizeBytes) parts.push('max ' + Math.round(maxSizeBytes / (1024 * 1024)) + ' MB');
+  presetHint.textContent = parts.join(' · ');
+}
+
+function validateDistinctColumns() {
+  if (mappingPanel.hidden || !inspectedHeaders) {
+    presetHint.classList.remove('mapping-hint--error');
+    scan.disabled = false;
+    return true;
+  }
+  const chosen = [mapName.value, mapSku.value, mapImage.value];
+  const distinct = new Set(chosen).size === 3;
+  if (!distinct) {
+    presetHint.textContent = 'Name, SKU, and Image must map to three different columns.';
+    presetHint.classList.add('mapping-hint--error');
+    scan.disabled = true;
+    return false;
+  }
+  presetHint.classList.remove('mapping-hint--error');
+  updatePresetHint(presetSelect.value, { autoDetected: presetSelect.value === 'auto' });
+  scan.disabled = false;
+  return true;
+}
+
+function populateColumnSelects(headers, columns) {
+  const selects = [
+    { el: mapName, index: columns.name },
+    { el: mapSku, index: columns.sku },
+    { el: mapImage, index: columns.image }
+  ];
+  const used = new Set();
+  for (const item of selects) {
+    if (item.index >= 0 && item.index < headers.length) used.add(item.index);
+  }
+  for (const { el, index } of selects) {
+    el.replaceChildren();
+    headers.forEach((header, idx) => {
+      const label = (header.trim() || '(Blank header)') + ' (Col ' + (idx + 1) + ')';
+      el.append(new Option(label, String(idx)));
+    });
+    if (index >= 0 && index < headers.length) {
+      el.value = String(index);
+    } else {
+      const fallback = headers.findIndex((_, idx) => !used.has(idx));
+      const chosen = fallback >= 0 ? fallback : 0;
+      used.add(chosen);
+      el.value = String(chosen);
+    }
+  }
+}
+
+function applyPresetToSelects(selectedPresetId) {
+  if (!inspectedHeaders) return;
+  const matched = selectedPresetId === 'auto'
+    ? detectPresetAndColumns(inspectedHeaders)
+    : matchPresetColumns(inspectedHeaders, selectedPresetId);
+  populateColumnSelects(inspectedHeaders, matched.columns);
+  updatePresetHint(selectedPresetId, { autoDetected: selectedPresetId === 'auto' });
 }
 
 function releasePreview() {
@@ -79,6 +179,7 @@ function resetSession() {
   session = null;
   rows.replaceChildren();
   results.hidden = true;
+  filterIssues.checked = false;
   verify.hidden = true;
   verify.disabled = false;
   verify.textContent = 'Verify exported CSV';
@@ -100,9 +201,21 @@ function resetSession() {
   geminiOutputWrap.hidden = true;
 }
 
+function applyRowFilter() {
+  if (!catalog) return;
+  const onlyIssues = filterIssues.checked;
+  for (const product of catalog.products) {
+    const line = catalog.rowElements.get(product.index);
+    if (!line) continue;
+    const hasFinding = Boolean(product.check?.issue || product.check?.warnings?.length);
+    line.hidden = onlyIssues && !hasFinding;
+  }
+}
+
 function updateCounts() {
   if (!catalog || !session) return;
   const issues = catalog.issues;
+  const warningRows = session.warningProducts(catalog.products).length;
   const total = catalog.products.length;
   const hasProducts = total > 0;
   verify.hidden = !hasProducts || catalog.verified;
@@ -123,17 +236,43 @@ function updateCounts() {
   geminiCopyNote.textContent = '';
   geminiOutputEl.textContent = '';
   geminiOutputWrap.hidden = true;
-  byId('counts').textContent = total + (total === 1 ? ' product' : ' products') +
-    ' · ' + issues + (issues === 1 ? ' image issue' : ' image issues');
+
+  const parts = [
+    total + (total === 1 ? ' product' : ' products'),
+    issues + (issues === 1 ? ' image issue' : ' image issues')
+  ];
+  if (warningRows > 0) {
+    parts.push(warningRows + (warningRows === 1 ? ' quality warning' : ' quality warnings'));
+  }
+  if (catalog.doc.presetId && catalog.doc.presetId !== 'generic') {
+    parts.push(getPreset(catalog.doc.presetId).label);
+  }
+  byId('counts').textContent = parts.join(' · ');
+}
+
+function formatProductMeta(product) {
+  const sku = product.cells[catalog.doc.columns.sku] || '—';
+  const dims = product.check?.dimensions;
+  let text = 'Row ' + (product.index + 2) + ' · SKU ' + sku;
+  if (dims?.width && dims?.height) {
+    text += ' · ' + dims.width + '×' + dims.height + ' px';
+  }
+  return text;
 }
 
 function showOutcome(line, product) {
+  line.querySelector('.product-meta').textContent = formatProductMeta(product);
   line.querySelector('.path').textContent = product.cells[catalog.doc.columns.image] || '—';
   const status = line.querySelector('.row-status');
   const pendingVerification = session.entries.get(product.index)?.currentStatus === 'applied';
   status.textContent = product.check.issue || (pendingVerification ? 'Repair applied' : 'Photo verified');
   status.classList.toggle('good', !product.check.issue);
   line.querySelector('.repair').hidden = !product.check.issue;
+  const warningsEl = line.querySelector('.row-warnings');
+  const warnings = product.check.warnings || [];
+  warningsEl.textContent = warnings.join(' · ');
+  warningsEl.hidden = warnings.length === 0;
+
   const image = line.querySelector('.row-photo img');
   if (!product.check.issue) {
     const path = product.check.path;
@@ -150,12 +289,13 @@ async function preview(current) {
   const activeSession = current.session;
   const version = current.generation;
   releasePreview();
+  current.checkedInfo = null;
   current.apply.disabled = true;
   current.preview.hidden = true;
   current.preview.removeAttribute('src');
   current.note.textContent = path ? 'Checking photo…' : '';
   if (!path || !catalog || !activeSession) return;
-  const valid = await catalog.folder.readable(path);
+  const info = await catalog.folder.inspectFile(path);
   if (
     !isFreshOperation({
       operationToken: version,
@@ -168,16 +308,25 @@ async function preview(current) {
   ) {
     return;
   }
-  if (!valid) {
+  if (!info.ok) {
     current.note.textContent = 'This file could not be read as an image. Choose another photo.';
     return;
   }
   const file = catalog.folder.files.get(path);
   if (!file) return;
+  const dimensions = info.width && info.height ? { width: info.width, height: info.height } : null;
+  const warnings = evaluateImagePreFlight(dimensions, catalog.doc.presetId, { fileSize: file.size });
+  current.checkedInfo = { dimensions, warnings };
   current.url = URL.createObjectURL(file);
   current.preview.src = current.url;
   current.preview.hidden = false;
-  current.note.textContent = 'Photo ready to apply.';
+  if (warnings.length) {
+    current.note.textContent = 'Photo ready to apply — Quality warning: ' + warnings[0];
+  } else if (dimensions) {
+    current.note.textContent = 'Photo ready to apply (' + dimensions.width + '×' + dimensions.height + ' px).';
+  } else {
+    current.note.textContent = 'Photo ready to apply.';
+  }
   current.apply.disabled = false;
 }
 
@@ -187,6 +336,10 @@ function handleGuidedStep(step) {
     const target = step.product;
     const line = catalog.rowElements.get(target.index);
     if (!line) return;
+    if (line.hidden) {
+      filterIssues.checked = false;
+      applyRowFilter();
+    }
     const repairBtn = line.querySelector('.repair');
     const name = target.cells[catalog.doc.columns.name] || 'Unnamed product';
     const sku = target.cells[catalog.doc.columns.sku] || '—';
@@ -243,6 +396,7 @@ function editProduct(line, product, button, { guided = false } = {}) {
     session,
     generation,
     revision: 0,
+    checkedInfo: null,
     select: panel.querySelector('select'),
     apply: panel.querySelector('.apply'),
     skip: panel.querySelector('.skip'),
@@ -280,7 +434,7 @@ function editProduct(line, product, button, { guided = false } = {}) {
       return;
     }
     const path = current.select.value;
-    session.recordFix(product, exportPhotoPath(path), path);
+    session.recordFix(product, exportPhotoPath(path), path, current.checkedInfo || {});
     catalog.verified = false;
     catalog.issues = session.unresolvedProducts(catalog.products).length;
     closeEditor();
@@ -332,11 +486,9 @@ function renderResults() {
   for (const product of catalog.products) {
     const line = fromTemplate('row-template');
     const name = product.cells[catalog.doc.columns.name] || 'Unnamed product';
-    const sku = product.cells[catalog.doc.columns.sku] || '—';
     const title = line.querySelector('.product-title');
     title.textContent = name;
     title.tabIndex = -1;
-    line.querySelector('.product-meta').textContent = 'Row ' + (product.index + 2) + ' · SKU ' + sku;
     const button = line.querySelector('.repair');
     button.setAttribute('aria-label', 'Repair ' + name + ', row ' + (product.index + 2));
     button.setAttribute('aria-expanded', 'false');
@@ -348,12 +500,41 @@ function renderResults() {
   rows.replaceChildren(fragment);
   byId('result-name').textContent = session.fileName;
   updateCounts();
+  applyRowFilter();
   results.hidden = false;
 }
 
-byId('sources').addEventListener('change', () => {
+filterIssues.addEventListener('change', () => {
+  applyRowFilter();
+});
+
+byId('sources').addEventListener('change', async event => {
+  const target = event.target;
   const hadSession = Boolean(catalog || session);
   generation++;
+  const version = generation;
+
+  if (target === presetSelect) {
+    resetSession();
+    results.inert = false;
+    applyPresetToSelects(presetSelect.value);
+    validateDistinctColumns();
+    if (hadSession) {
+      note.textContent = 'Platform preset changed. Scan files to apply the updated mapping and rules.';
+    }
+    return;
+  }
+
+  if (target === mapName || target === mapSku || target === mapImage) {
+    resetSession();
+    results.inert = false;
+    validateDistinctColumns();
+    if (hadSession) {
+      note.textContent = 'Column mapping changed. Scan files to start a new audit.';
+    }
+    return;
+  }
+
   byId('csv-name').textContent = csvInput.files[0]?.name || 'No file selected';
   const files = folderInput.files;
   byId('folder-name').textContent = files.length
@@ -362,6 +543,31 @@ byId('sources').addEventListener('change', () => {
   resetSession();
   results.inert = false;
   scan.disabled = false;
+
+  if (target === csvInput) {
+    clearMappingPanel();
+    const csvFile = csvInput.files[0];
+    if (csvFile) {
+      try {
+        const bytes = await csvFile.arrayBuffer();
+        if (version !== generation) return;
+        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+        const inspected = inspectCsvHeaders(text, 'auto');
+        if (inspected.headers.length >= 3) {
+          inspectedHeaders = inspected.headers;
+          populateColumnSelects(inspected.headers, inspected.detected.columns);
+          presetSelect.value = 'auto';
+          mappingPanel.hidden = false;
+          validateDistinctColumns();
+        }
+      } catch {
+        // Defer full parse error reporting to scanCatalog on form submit.
+      }
+    }
+  } else {
+    validateDistinctColumns();
+  }
+
   if (hadSession) {
     note.textContent = (csvInput.files[0] && files.length)
       ? 'Source changed. Scan the selected files to start a new audit and report.'
@@ -396,7 +602,21 @@ async function scanCatalog(file, photos) {
     let text;
     try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
     catch { throw new Error('Save the CSV in UTF-8 and select it again.'); }
-    const doc = parseCatalogCsv(text);
+
+    let doc;
+    if (sampleMode) {
+      doc = parseCatalogCsv(text);
+    } else if (!mappingPanel.hidden && inspectedHeaders) {
+      const columns = {
+        name: Number(mapName.value),
+        sku: Number(mapSku.value),
+        image: Number(mapImage.value)
+      };
+      doc = parseCatalogCsv(text, { presetId: presetSelect.value, columns });
+    } else {
+      doc = parseCatalogCsv(text, { presetId: presetSelect.value || 'auto' });
+    }
+
     if (version !== generation) return;
     const folder = new PhotoFolder(sourceFiles);
     const products = [];
@@ -405,7 +625,9 @@ async function scanCatalog(file, photos) {
     async function checkNext() {
       while (version === generation && next < products.length) {
         const product = products[next++];
-        product.check = await folder.inspect(product.cells[doc.columns.image]);
+        product.check = await folder.inspect(product.cells[doc.columns.image], {
+          presetId: doc.presetId
+        });
       }
     }
     await Promise.all(Array.from({ length: Math.min(8, products.length) }, checkNext));
@@ -463,6 +685,8 @@ async function verifyCatalogExport() {
     const reopened = await reopenCatalogExport({
       doc: catalog.doc,
       files: catalog.sourceFiles,
+      presetId: catalog.doc.presetId,
+      columns: catalog.doc.columns,
       shouldContinue: () =>
         isFreshOperation({
           operationToken: version,

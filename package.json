@@ -1,11 +1,36 @@
 {
   "name": "ghost-catalog",
   "version": "0.1.0",
+  "description": "Zero-dependency local e-commerce CSV & product image pre-flight auditor and repair tool for Shopify, WooCommerce, Trendyol, Amazon, and Etsy.",
+  "license": "MIT",
   "private": true,
   "type": "module",
+  "keywords": [
+    "ecommerce",
+    "csv",
+    "catalog",
+    "shopify",
+    "woocommerce",
+    "trendyol",
+    "amazon",
+    "etsy",
+    "image-audit",
+    "cli"
+  ],
+  "homepage": "https://ozkanarslanoglu91.github.io/ghost-catalog/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ozkanarslanoglu91/ghost-catalog.git"
+  },
+  "funding": "https://github.com/sponsors/ozkanarslanoglu91",
+  "bin": {
+    "ghost-catalog": "./cli/ghost-catalog.mjs"
+  },
   "scripts": {
+    "dev": "node server.mjs",
     "start": "node server.mjs",
     "build": "node scripts/build.mjs",
+    "lint": "node --check server.mjs cli/*.mjs scripts/*.mjs public/*.js test/*.js",
     "test": "node --test"
   }
 }

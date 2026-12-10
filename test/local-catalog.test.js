@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCatalogCsv, serializeCatalogCsv } from '../public/catalog-csv.js';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { parseCatalogCsv, serializeCatalogCsv, inspectCsvHeaders } from '../public/catalog-csv.js';
+import { detectPresetAndColumns, evaluateImagePreFlight } from '../public/catalog-presets.js';
+import { parseImageDimensions } from '../public/image-dimensions.js';
 import { PhotoFolder, exportPhotoPath } from '../public/local-photos.js';
 import { RepairSession, reopenCatalogExport, reportFileName, isFreshOperation } from '../public/repair-session.js';
 import { crc32 } from '../public/xlsx-writer.js';
@@ -713,3 +719,215 @@ test('Chrome built-in Gemini Nano checks available-only, prompts exact brief, de
   assert.deepEqual(stale, { status: 'stale' });
   assert.equal(staleDestroyed, 1);
 });
+
+function makePngHeader(width, height) {
+  const bytes = new Uint8Array(24);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+  bytes.set([0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52], 8);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width, false);
+  view.setUint32(20, height, false);
+  return bytes;
+}
+
+function makeJpegHeader(width, height) {
+  const bytes = new Uint8Array(19);
+  bytes.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x09, 0x08], 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(13, height, false);
+  view.setUint16(15, width, false);
+  return bytes;
+}
+
+function makeGifHeader(width, height) {
+  const bytes = new Uint8Array(10);
+  bytes.set([0x47, 0x49, 0x46, 0x38, 0x39, 0x61], 0);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(6, width, true);
+  view.setUint16(8, height, true);
+  return bytes;
+}
+
+function makeWebpVp8Header(width, height) {
+  const bytes = new Uint8Array(30);
+  bytes.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  bytes.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  bytes.set([0x56, 0x50, 0x38, 0x20], 12); // VP8
+  bytes.set([0x9d, 0x01, 0x2a], 23);
+  const view = new DataView(bytes.buffer);
+  view.setUint16(26, width, true);
+  view.setUint16(28, height, true);
+  return bytes;
+}
+
+test('auto-detects Shopify, WooCommerce, Trendyol, Amazon, and Etsy CSV dialects and preserves custom column mapping on reopen', async () => {
+  assert.equal(detectPresetAndColumns(['Handle', 'Title', 'Variant SKU', 'Image Src']).presetId, 'shopify');
+  assert.equal(detectPresetAndColumns(['ID', 'Name', 'SKU', 'Images']).presetId, 'woocommerce');
+  assert.equal(detectPresetAndColumns(['Barkod', 'Ürün Adı', 'Görsel Linki']).presetId, 'trendyol');
+  assert.equal(detectPresetAndColumns(['item_name', 'seller-sku', 'main_image_url']).presetId, 'amazon');
+  assert.equal(detectPresetAndColumns(['TITLE', 'SKU', 'IMAGE1']).presetId, 'etsy');
+
+  const raw = '\uFEFFBarkod;Ürün Adı;Görsel Linki;Fiyat\r\n0042;Keten Gömlek;ok.jpg;499\r\n0043;Deri Çanta;;1200\r\n';
+  const inspected = inspectCsvHeaders(raw);
+  assert.equal(inspected.detected.presetId, 'trendyol');
+  assert.equal(inspected.delimiter, ';');
+  assert.equal(inspected.hasBOM, true);
+
+  const doc = parseCatalogCsv(raw, { presetId: 'auto' });
+  assert.equal(doc.presetId, 'trendyol');
+  assert.deepEqual(doc.columns, { name: 1, sku: 0, image: 2 });
+  assert.equal(serializeCatalogCsv(doc), raw);
+
+  // Manual custom column mapping survives reopenCatalogExport
+  const customRaw = 'ColA,ColB,ColC,ColD\n0010,Custom Lamp,missing.jpg,keep\n';
+  const customDoc = parseCatalogCsv(customRaw, {
+    presetId: 'shopify',
+    columns: { sku: 0, name: 1, image: 2 }
+  });
+  class ValidPngFolder extends PhotoFolder {
+    async checkFile() {
+      return { ok: true, width: 1200, height: 1200 };
+    }
+  }
+  customDoc.rows[0][customDoc.columns.image] = 'lamp.png';
+  const reopened = await reopenCatalogExport({
+    doc: customDoc,
+    files: [{ name: 'lamp.png', webkitRelativePath: 'Photos/lamp.png' }],
+    createFolder: files => new ValidPngFolder(files)
+  });
+  assert.equal(reopened.issues, 0);
+  assert.equal(reopened.doc.presetId, 'shopify');
+  assert.deepEqual(reopened.doc.columns, { sku: 0, name: 1, image: 2 });
+  assert.deepEqual(reopened.products[0].check.dimensions, { width: 1200, height: 1200 });
+  assert.deepEqual(reopened.products[0].check.warnings, []);
+});
+
+test('parseImageDimensions decodes PNG, JPEG, GIF, and WebP headers and rejects corrupt data', async () => {
+  assert.deepEqual(parseImageDimensions(makePngHeader(1200, 1200)), { format: 'png', width: 1200, height: 1200 });
+  assert.deepEqual(parseImageDimensions(makeJpegHeader(600, 900)), { format: 'jpeg', width: 600, height: 900 });
+  assert.deepEqual(parseImageDimensions(makeGifHeader(320, 240)), { format: 'gif', width: 320, height: 240 });
+  assert.deepEqual(parseImageDimensions(makeWebpVp8Header(1000, 1000)), { format: 'webp', width: 1000, height: 1000 });
+  const realJpeg = new Uint8Array(await readFile(path.resolve('images/wisp-lantern.jpg')));
+  const realDims = parseImageDimensions(realJpeg);
+  assert.equal(realDims?.format, 'jpeg');
+  assert.ok(realDims && realDims.width > 0 && realDims.height > 0);
+  assert.equal(parseImageDimensions(Uint8Array.from([0x4e, 0x4f, 0x54, 0x49, 0x4d, 0x47])), null);
+  assert.equal(parseImageDimensions(new Uint8Array(2)), null);
+});
+
+test('pre-flight quality warnings distinguish non-blocking size/aspect hints from blocking errors in reports and XLSX', async () => {
+  const shopifyWarnings = evaluateImagePreFlight({ width: 300, height: 600 }, 'shopify');
+  assert.equal(shopifyWarnings.length, 2);
+  assert.match(shopifyWarnings[0], /Low resolution/);
+  assert.match(shopifyWarnings[1], /Non-square/);
+
+  const trendyolWarnings = evaluateImagePreFlight({ width: 1200, height: 800 }, 'trendyol');
+  assert.equal(trendyolWarnings.length, 1);
+  assert.match(trendyolWarnings[0], /Landscape orientation/);
+
+  const sizeWarnings = evaluateImagePreFlight({ width: 1200, height: 1800 }, 'trendyol', {
+    fileSize: 6 * 1024 * 1024
+  });
+  assert.equal(sizeWarnings.length, 1);
+  assert.match(sizeWarnings[0], /Large file size \(6\.0 MB; Trendyol recommends under 5 MB\)/);
+
+  class DimensionPhotoFolder extends PhotoFolder {
+    async checkFile(file) {
+      const dims = parseImageDimensions(file.bytes);
+      return dims ? { ok: true, width: dims.width, height: dims.height } : { ok: false, width: null, height: null };
+    }
+  }
+
+  const folder = new DimensionPhotoFolder([
+    { name: 'small.png', webkitRelativePath: 'Photos/small.png', bytes: makePngHeader(300, 300) },
+    { name: 'ok.png', webkitRelativePath: 'Photos/ok.png', bytes: makePngHeader(1200, 1200) }
+  ]);
+  const raw = 'Handle,Title,Variant SKU,Image Src\nh1,Small Shirt,SKU-1,small.png\nh2,Large Shirt,SKU-2,ok.png\nh3,Secret Item,SKU-3,\n';
+  const doc = parseCatalogCsv(raw, { presetId: 'shopify' });
+  const products = [];
+  for (const [index, cells] of doc.rows.entries()) {
+    if (cells.length) products.push({ index, cells, check: await folder.inspect(cells[doc.columns.image], { presetId: doc.presetId }) });
+  }
+
+  assert.equal(products[0].check.issue, undefined);
+  assert.equal(products[0].check.warnings.length, 1);
+  assert.equal(products[1].check.warnings.length, 0);
+  assert.equal(products[2].check.issue, 'Missing image');
+
+  const session = new RepairSession({ fileName: 'shopify.csv', doc, products });
+  const report = session.buildReport('2026-12-09T12:00:00.000Z');
+  assert.equal(report.presetId, 'shopify');
+  assert.equal(report.preFlight.productsWithWarnings, 1);
+  assert.equal(report.preFlight.warningsCount, 1);
+
+  const brief = buildGeminiAggregateBrief(report);
+  assert.match(brief, /Resolution or aspect quality warnings: 1 across 1 products/);
+  assert.equal(brief.includes('Secret Item'), false);
+  assert.equal(brief.includes('SKU-3'), false);
+
+  const xlsxFiles = readZipStoreEntries(createSheetsWorkbookBytes(report));
+  assert.ok(xlsxFiles.has('xl/worksheets/sheet3.xml'), 'Warnings sheet included when warnings exist');
+  assert.match(xlsxFiles.get('xl/workbook.xml'), /<sheet name="Warnings" sheetId="3" r:id="rId3"\/>/);
+});
+
+test('zero-dependency Node CLI audits directories, enforces --strict, writes JSON/XLSX, and returns CI exit codes', async () => {
+  const workDir = await mkdtemp(path.join(tmpdir(), 'ghost-catalog-cli-'));
+  try {
+    const photosDir = path.join(workDir, 'photos');
+    await mkdir(photosDir, { recursive: true });
+    await writeFile(path.join(photosDir, 'clean.png'), makePngHeader(1200, 1200));
+    await writeFile(path.join(photosDir, 'lowres.png'), makePngHeader(300, 300));
+    await writeFile(path.join(photosDir, 'corrupt.jpg'), Uint8Array.from([1, 2, 3, 4, 5]));
+
+    // 1. Clean catalog -> exit 0
+    const cleanCsv = path.join(workDir, 'clean.csv');
+    await writeFile(cleanCsv, 'Title,Variant SKU,Image Src\nSquare Tee,001,clean.png\n');
+    const cleanRun = spawnSync(process.execPath, [
+      'cli/ghost-catalog.mjs', '--csv', cleanCsv, '--photos', photosDir, '--preset', 'shopify', '--strict'
+    ], { encoding: 'utf8' });
+    assert.equal(cleanRun.status, 0, cleanRun.stderr);
+    assert.match(cleanRun.stdout, /Blocking image issues: 0/);
+    assert.match(cleanRun.stdout, /Quality warnings: 0/);
+
+    // 2. Low-res warning -> exit 0 normal, exit 1 with --strict
+    const warnCsv = path.join(workDir, 'warn.csv');
+    await writeFile(warnCsv, 'Title,Variant SKU,Image Src\nSmall Tee,002,lowres.png\n');
+    const warnNormal = spawnSync(process.execPath, [
+      'cli/ghost-catalog.mjs', '--csv', warnCsv, '--photos', photosDir, '--preset', 'shopify'
+    ], { encoding: 'utf8' });
+    assert.equal(warnNormal.status, 0);
+    const warnStrict = spawnSync(process.execPath, [
+      'cli/ghost-catalog.mjs', '--csv', warnCsv, '--photos', photosDir, '--preset', 'shopify', '--strict'
+    ], { encoding: 'utf8' });
+    assert.equal(warnStrict.status, 1);
+
+    // 3. Corrupt image + JSON & XLSX outputs -> exit 1
+    const brokenCsv = path.join(workDir, 'broken.csv');
+    const jsonOut = path.join(workDir, 'out', 'report.json');
+    const xlsxOut = path.join(workDir, 'out', 'report.xlsx');
+    await writeFile(brokenCsv, 'Title,Variant SKU,Image Src\nBroken Item,003,corrupt.jpg\n');
+    const brokenRun = spawnSync(process.execPath, [
+      'cli/ghost-catalog.mjs', '--csv', brokenCsv, '--photos', photosDir, '--json', jsonOut, '--xlsx', xlsxOut
+    ], { encoding: 'utf8' });
+    assert.equal(brokenRun.status, 1);
+    const report = JSON.parse(await readFile(jsonOut, 'utf8'));
+    assert.equal(report.totals.open, 1);
+    assert.equal(report.rows[0].originalIssue, 'Unreadable image');
+    const xlsxBytes = new Uint8Array(await readFile(xlsxOut));
+    const entries = readZipStoreEntries(xlsxBytes);
+    assert.ok(entries.has('xl/worksheets/sheet1.xml'));
+    assert.ok(entries.has('xl/worksheets/sheet2.xml'));
+
+    // 4. Invalid CLI args -> exit 2
+    const badArgs = spawnSync(process.execPath, [
+      'cli/ghost-catalog.mjs', '--preset', 'unknown-platform'
+    ], { encoding: 'utf8' });
+    assert.equal(badArgs.status, 2);
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
+
+
+
+

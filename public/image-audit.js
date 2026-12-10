@@ -38,10 +38,9 @@ export function localImageHref(path) {
 
 /**
  * Attempts to load and decode a single image URL.
- * Resolves to true (valid) or false (broken).
- * Never rejects.
+ * Resolves to { ok, width, height }. Never rejects.
  */
-export function checkImageUrl(href) {
+export function inspectImageUrl(href) {
   return new Promise(function (resolve) {
     const img = new Image();
 
@@ -54,19 +53,36 @@ export function checkImageUrl(href) {
     }
 
     const timer = setTimeout(function () {
-      finish(false);
+      finish({ ok: false, width: null, height: null });
     }, IMAGE_TIMEOUT_MS);
 
-    const decoded = () => finish(img.naturalWidth > 0 && img.naturalHeight > 0);
-    img.onerror = () => finish(false);
+    const decoded = () => {
+      const width = img.naturalWidth || 0;
+      const height = img.naturalHeight || 0;
+      if (width > 0 && height > 0) {
+        finish({ ok: true, width, height });
+      } else {
+        finish({ ok: false, width: null, height: null });
+      }
+    };
+    img.onerror = () => finish({ ok: false, width: null, height: null });
     if (typeof img.decode !== 'function') {
       img.onload = decoded;
     }
     img.src = href;
     if (typeof img.decode === 'function') {
-      img.decode().then(decoded, () => finish(false));
+      img.decode().then(decoded, () => finish({ ok: false, width: null, height: null }));
     }
   });
+}
+
+/**
+ * Attempts to load and decode a single image URL.
+ * Resolves to true (valid) or false (broken).
+ * Never rejects.
+ */
+export function checkImageUrl(href) {
+  return inspectImageUrl(href).then(result => result.ok);
 }
 
 /**

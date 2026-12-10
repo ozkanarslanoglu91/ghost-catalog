@@ -1,3 +1,9 @@
+import {
+  detectPresetAndColumns,
+  matchPresetColumns,
+  resolveColumnMapping
+} from './catalog-presets.js';
+
 const requiredHeaders = ['name', 'sku', 'image'];
 const delimiters = [',', ';', '\t'];
 
@@ -41,13 +47,21 @@ function readRecord(text, start, delimiter, number) {
   return { fields: blank ? [] : fields, ending: text.slice(end, pos), next: pos };
 }
 
-function readHeader(text, start) {
+function readHeader(text, start, options = null) {
+  const hasOptions = Boolean(options && (options.presetId || options.columns || options.inspectOnly));
   const candidates = [];
   for (const delimiter of delimiters) {
     try {
       const header = readRecord(text, start, delimiter, 1);
       const names = header.fields.map(h => h.trim().toLowerCase());
-      const matches = requiredHeaders.filter(name => names.includes(name)).length;
+      let matches;
+      if (!hasOptions) {
+        matches = requiredHeaders.filter(name => names.includes(name)).length;
+      } else if (options.presetId && options.presetId !== 'auto') {
+        matches = matchPresetColumns(header.fields, options.presetId).matchedCount;
+      } else {
+        matches = detectPresetAndColumns(header.fields).matchedCount;
+      }
       candidates.push({ header, names, delimiter, matches });
     } catch {
       // A delimiter from another dialect can make a valid quoted header look malformed.
@@ -56,25 +70,59 @@ function readHeader(text, start) {
   if (!candidates.length) throw new Error('Invalid quoted field in the CSV header.');
   candidates.sort((a, b) => b.matches - a.matches || b.header.fields.length - a.header.fields.length);
   const [best, other] = candidates;
-  if (best.matches === requiredHeaders.length && other?.matches === best.matches) {
+  if (!hasOptions && best.matches === requiredHeaders.length && other?.matches === best.matches) {
+    throw new Error('Ambiguous CSV delimiter. Use one delimiter for all columns.');
+  }
+  if (hasOptions && !options.inspectOnly && best.matches === 3 && other?.matches === 3 && other.header.fields.length === best.header.fields.length) {
     throw new Error('Ambiguous CSV delimiter. Use one delimiter for all columns.');
   }
   return best;
 }
 
-export function parseCatalogCsv(text) {
+export function inspectCsvHeaders(text, presetId = 'auto') {
   const hasBOM = text.charCodeAt(0) === 0xfeff;
   const start = hasBOM ? 1 : 0;
   if (start === text.length) throw new Error('The CSV is empty.');
-  const { header, names, delimiter } = readHeader(text, start);
+  const { header, delimiter } = readHeader(text, start, { presetId, inspectOnly: true });
   const headers = header.fields;
-  const columns = {};
-  for (const name of requiredHeaders) {
-    const index = names.indexOf(name);
-    if (index < 0) throw new Error('Missing required column: ' + name + '.');
-    if (names.lastIndexOf(name) !== index) throw new Error('Duplicate required column: ' + name + '.');
-    columns[name] = index;
+  const detected = presetId === 'auto'
+    ? detectPresetAndColumns(headers)
+    : matchPresetColumns(headers, presetId);
+  return {
+    headers,
+    delimiter,
+    hasBOM,
+    detected
+  };
+}
+
+export function parseCatalogCsv(text, options = null) {
+  const hasBOM = text.charCodeAt(0) === 0xfeff;
+  const start = hasBOM ? 1 : 0;
+  if (start === text.length) throw new Error('The CSV is empty.');
+  const hasOptions = Boolean(options && (options.presetId || options.columns));
+  const { header, names, delimiter } = readHeader(text, start, options);
+  const headers = header.fields;
+
+  let columns;
+  let presetId = 'generic';
+  if (!hasOptions) {
+    columns = {};
+    for (const name of requiredHeaders) {
+      const index = names.indexOf(name);
+      if (index < 0) throw new Error('Missing required column: ' + name + '.');
+      if (names.lastIndexOf(name) !== index) throw new Error('Duplicate required column: ' + name + '.');
+      columns[name] = index;
+    }
+  } else {
+    const resolved = resolveColumnMapping(headers, {
+      presetId: options.presetId ?? 'auto',
+      columns: options.columns ?? null
+    });
+    columns = resolved.columns;
+    presetId = resolved.presetId;
   }
+
   const rows = [];
   const endings = [header.ending];
   let pos = header.next;
@@ -89,7 +137,7 @@ export function parseCatalogCsv(text) {
     endings.push(record.ending);
     pos = record.next;
   }
-  return { headers, rows, columns, delimiter, endings, hasBOM };
+  return { headers, rows, columns, presetId, delimiter, endings, hasBOM };
 }
 
 export function serializeCatalogCsv(doc) {

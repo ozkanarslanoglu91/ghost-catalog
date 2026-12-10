@@ -1,0 +1,5 @@
+{
+  "name": "Ghost Catalog",
+  "description": "Find missing or broken product photos and restore them before publishing.",
+  "requestFramePermissions": []
+}

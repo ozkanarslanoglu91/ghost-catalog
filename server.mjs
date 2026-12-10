@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { sampleDataModule } from './scripts/sample-data.mjs';
 
 const project = fileURLToPath(new URL('.', import.meta.url));
-const host = '127.0.0.1';
-const port = Number(process.env.PORT ?? 4173);
+const host = process.env.HOST || '0.0.0.0';
+const port = Number(process.env.PORT ?? 3000);
 const types = new Map(Object.entries({
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',

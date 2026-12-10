@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
   <title>Your catalog — Ghost Catalog</title>
+  <meta name="description" content="Find missing or broken product photos and restore them before publishing.">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="import.css">
 </head>
@@ -29,7 +30,7 @@
       <div class="source-fields">
         <div>
           <label for="csv">Catalog CSV</label>
-          <p id="csv-help">UTF-8 with <code>name</code>, <code>sku</code> and <code>image</code> columns. Extra columns are kept.</p>
+          <p id="csv-help">UTF-8 CSV or TSV. Auto-detects Shopify, WooCommerce, Trendyol, Amazon, Etsy, or standard columns.</p>
           <div class="file-field">
             <span class="file-picker"><span aria-hidden="true">Choose CSV</span><input id="csv" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" required aria-describedby="csv-help csv-name"></span>
             <span id="csv-name" class="file-name">No file selected</span>
@@ -44,12 +45,47 @@
           </div>
         </div>
       </div>
+      <div id="mapping-panel" class="mapping-panel" hidden>
+        <div class="mapping-header">
+          <div class="mapping-field">
+            <label for="preset">Platform rules &amp; preset</label>
+            <select id="preset" class="repair-select">
+              <option value="auto">Auto-detect from CSV</option>
+              <option value="generic">Standard (name, sku, image)</option>
+              <option value="shopify">Shopify</option>
+              <option value="woocommerce">WooCommerce</option>
+              <option value="trendyol">Trendyol</option>
+              <option value="amazon">Amazon</option>
+              <option value="etsy">Etsy</option>
+            </select>
+          </div>
+          <p id="preset-hint" class="mapping-hint"></p>
+        </div>
+        <div class="mapping-grid">
+          <div class="mapping-field">
+            <label for="map-name">Name column</label>
+            <select id="map-name" class="repair-select"></select>
+          </div>
+          <div class="mapping-field">
+            <label for="map-sku">SKU column</label>
+            <select id="map-sku" class="repair-select"></select>
+          </div>
+          <div class="mapping-field">
+            <label for="map-image">Image column</label>
+            <select id="map-image" class="repair-select"></select>
+          </div>
+        </div>
+      </div>
       <button class="btn btn--primary" id="scan-files" type="submit">Scan files</button>
     </form>
     <p id="import-note" role="status" aria-live="polite"></p>
     <section id="results" hidden aria-labelledby="result-name">
       <div class="results-header">
-        <div><h2 id="result-name" tabindex="-1"></h2><p id="counts" role="status" aria-live="polite"></p></div>
+        <div>
+          <h2 id="result-name" tabindex="-1"></h2>
+          <p id="counts" role="status" aria-live="polite"></p>
+          <label class="filter-toggle"><input id="filter-issues" type="checkbox"> Show only issues &amp; warnings</label>
+        </div>
         <div class="result-actions">
           <button id="guided-repair" class="btn btn--primary" type="button" hidden>Start guided repair</button>
           <button id="verify" class="btn btn--primary" type="button" hidden>Verify exported CSV</button>
@@ -107,6 +143,7 @@
             <h3 class="product-title"></h3>
             <p class="product-meta"></p>
             <p class="path"></p>
+            <p class="row-warnings" hidden></p>
           </div>
           <span class="row-status"></span>
           <button class="btn btn--ghost repair" type="button">Repair</button>
@@ -129,6 +166,9 @@
         <p class="repair-note" role="status"></p>
       </div>
     </template>
+    <footer class="site-footer">
+      <p>Runs locally in your browser with zero tracking or uploads. <a href="https://github.com/sponsors/ozkanarslanoglu91" target="_blank" rel="noopener noreferrer">Support Ghost Catalog on GitHub Sponsors</a></p>
+    </footer>
   </main>
   <script type="module" src="import.js"></script>
 </body>

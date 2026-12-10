@@ -24,17 +24,41 @@ Open [the sample CSV](https://ozkanarslanoglu91.github.io/ghost-catalog/import.h
 
 ## Audit a local CSV
 
-Choose **Use my CSV** on the demo or open `import.html`. Select a UTF-8 CSV with `name`, `sku` and `image` headers, a folder containing your product photos, and **Scan files**. The importer accepts comma, semicolon and tab separators. Image paths can include subfolders, such as `lighting/lantern.jpg`. If a bare filename matches multiple photos, choose the full path in the repair panel.
+Choose **Use my CSV** on the demo or open `import.html`. Select a UTF-8 CSV or TSV and a folder containing your product photos. Ghost Catalog automatically detects headers for **Standard (`name`, `sku`, `image`)**, **Shopify**, **WooCommerce**, **Trendyol**, **Amazon**, and **Etsy**, and lets you override the **Name**, **SKU**, and **Image** column mappings before scanning without modifying extra columns.
 
-For a single row, select **Repair**, choose a photo and select **Apply fix** after the preview loads. **Start guided repair** takes you through the flagged rows in CSV order. **Skip row** leaves a row open for another pass. Press Escape or select **Stop guided repair** to leave the queue.
+During the audit, Ghost Catalog separates **blocking image errors** (`Missing image`, `Not in folder`, `Ambiguous filename`, `Unreadable image`) from **non-blocking quality warnings** (such as images below platform minimum pixel dimensions, recommended zoom width, or aspect ratio). Use **Show only issues & warnings** to focus on rows needing attention.
 
-**Verify exported CSV** reopens the current CSV and decodes its referenced photos again. You can verify after any number of repairs. **Download report (.json)** lists the original issues, applied repairs and independently verified repairs by CSV row, including when SKUs repeat. **Download updated CSV** saves the corrected catalog. Extra columns, leading zeros, quoted data, blank records, UTF-8 BOM and record line endings survive export. All processing takes place in your browser.
+For a flagged row, choose **Repair**, select a local photo, check its preview and pixel dimensions, and choose **Apply fix**. Or select **Start guided repair** to step through unresolved rows one at a time, with **Skip row** and **Stop guided repair** controls that leave the CSV untouched unless you apply a decoded photo. Choose **Verify exported CSV** (or **Re-verify exported CSV** after additional repairs) to serialize the current CSV, reopen those exact bytes against a fresh photo folder check, and verify either partial or full repairs while preserving the original filename, column mapping, and report baseline. **Download report (.json)** exports a local issue/repair summary distinguishing `applied` repairs from independently `verified` repairs, alongside pre-flight quality warnings and fixed/open totals. An optional collapsed **Google tools** section lets you download a locally built `.xlsx` workbook (`Summary`, `Issues`, and optional `Warnings` tabs with literal text cells for SKUs and formula-like names) for manual upload to Google Sheets or Google Drive (with an optional **Share workbook** button on supported devices), or review and copy an aggregate-only brief (counts and built-in issue labels only; never names, SKUs, paths, or filenames) for Gemini (with **Run Gemini on this device** when Chrome built-in Gemini Nano is already available). **Download updated CSV** saves a new file. Reopening that file with the same folder verifies the repairs. Changes affect only the image cells you repair. Extra columns, leading zeros, quoted data, blank records, UTF-8 BOM and record line endings survive export. The browser reads the selected files locally.
 
-### Use the report with Google tools
+## Node CLI & CI Automation
 
-Open **Google tools** after a scan. **Download for Google Sheets (.xlsx)** creates a workbook with a summary and one issue per original CSV row. Open it in Google Sheets via **File → Import → Upload**, or upload it to Drive. On devices with compatible file sharing, **Share workbook** opens the device’s share menu. The workbook includes product details, so choose its destination accordingly.
+Run headless catalog and image pre-flight checks directly in your terminal or CI/CD pipeline with zero dependencies:
 
-For a suggested repair checklist, review the counts and issue categories in the Gemini brief. Use **Copy aggregate brief** and paste it into Gemini, or choose **Run Gemini on this device** when Chrome has its local model ready. The brief omits product names, SKUs, filenames and photos.
+```bash
+node cli/ghost-catalog.mjs --csv ./catalog.csv --photos ./images --preset auto --json ./audit.json --xlsx ./audit.xlsx
+```
+
+CLI options:
+- `--csv <path>`: Path to UTF-8 CSV or TSV catalog (required)
+- `--photos <dir>`: Path to local photo directory (required)
+- `--preset <id>`: `auto` (default), `generic`, `shopify`, `woocommerce`, `trendyol`, `amazon`, `etsy`
+- `--col-name`, `--col-sku`, `--col-image`: Override column by header name or 0-based index
+- `--json <path>`: Write local JSON issue & pre-flight report
+- `--xlsx <path>`: Write local Excel/Google Sheets `.xlsx` workbook
+- `--strict`: Exit with code `1` if quality warnings exist even when blocking errors are `0`
+
+Exit codes: `0` (clean), `1` (blocking issues found, or warnings in `--strict` mode), `2` (usage or parse error).
+
+## Support & Sponsorship
+
+Ghost Catalog is 100% open source, dependency-free, and runs locally with zero tracking. If it saves your store, team, or agency time before marketplace imports, consider supporting ongoing development:
+
+- **One-time or monthly sponsorship**: [Sponsor on GitHub Sponsors](https://github.com/sponsors/ozkanarslanoglu91)
+- **Monthly Supporter ($5–$10/mo)**: Supports ongoing maintenance, browser compatibility tests, and community bug fixes.
+- **Store / Team Backer ($25–$50/mo)**: Priority review for marketplace preset updates (Shopify, WooCommerce, Trendyol, Amazon, Etsy) and CLI automation features.
+- **Agency / Custom Preset Sponsor ($150+/mo or one-time)**: Custom marketplace CSV dialect & pre-flight validation presets tailored to your team's ERP or feed workflow.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for architecture and privacy details.
 
 Kiro CLI drafted the [CSV import spec](.kiro/specs/local-csv-catalog/requirements.md) and CSV parsing and serialization code. Codex integrated the local photo checks and repair interface and refined the parser for round-trip fidelity.
 

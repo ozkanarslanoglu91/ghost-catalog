@@ -46,7 +46,9 @@ export function workbookFileName(csvFileName, sampleMode = false) {
 export function buildSheetsWorkbookData(report) {
   const totals = report?.totals || {};
   const verification = report?.verification || {};
+  const preFlight = report?.preFlight || {};
   const rows = Array.isArray(report?.rows) ? report.rows : [];
+  const warningRows = Array.isArray(preFlight?.rows) ? preFlight.rows : [];
 
   const summaryRows = [
     ['Metric', 'Value'],
@@ -60,7 +62,10 @@ export function buildSheetsWorkbookData(report) {
     ['Open issues', Number(totals.open ?? 0)],
     ['Export verified', report?.exportVerified ? 'Yes' : 'No'],
     ['Verification count', Number(verification.count ?? 0)],
-    ['Last verified at', String(verification.lastVerifiedAt ?? 'Not verified yet')]
+    ['Last verified at', String(verification.lastVerifiedAt ?? 'Not verified yet')],
+    ['Platform preset', String(report?.presetLabel ?? 'Standard (name, sku, image)')],
+    ['Rows with quality warnings', Number(preFlight.productsWithWarnings ?? 0)],
+    ['Quality warnings total', Number(preFlight.warningsCount ?? 0)]
   ];
 
   const issueHeaders = [
@@ -90,10 +95,28 @@ export function buildSheetsWorkbookData(report) {
     ])
   ];
 
-  return [
+  const sheets = [
     { name: 'Summary', rows: summaryRows },
     { name: 'Issues', rows: issueRows }
   ];
+
+  if (warningRows.length > 0) {
+    const warningHeaders = ['Row', 'SKU', 'Name', 'Image', 'Dimensions', 'Quality warnings'];
+    const warningSheetRows = [
+      warningHeaders,
+      ...warningRows.map(entry => [
+        Number(entry.rowNumber ?? 0),
+        String(entry.sku ?? ''),
+        String(entry.name ?? ''),
+        String(entry.image ?? ''),
+        entry.dimensions ? `${entry.dimensions.width}x${entry.dimensions.height}` : '',
+        Array.isArray(entry.warnings) ? entry.warnings.join('; ') : ''
+      ])
+    ];
+    sheets.push({ name: 'Warnings', rows: warningSheetRows });
+  }
+
+  return sheets;
 }
 
 export function createSheetsWorkbookBytes(report) {
@@ -135,6 +158,8 @@ export function buildGeminiAggregateBrief(report) {
   const open = Number(totals.open ?? 0);
   const verificationCount = Number(report?.verification?.count ?? 0);
   const exportVerified = Boolean(report?.exportVerified);
+  const productsWithWarnings = Number(report?.preFlight?.productsWithWarnings ?? 0);
+  const warningsCount = Number(report?.preFlight?.warningsCount ?? 0);
   const rows = Array.isArray(report?.rows) ? report.rows : [];
 
   const initialLines = countByBuiltInLabel(rows, row => row.originalIssue);
@@ -151,6 +176,10 @@ export function buildGeminiAggregateBrief(report) {
     `- Remaining open issues: ${open}`,
     `- Export re-verified cleanly: ${exportVerified ? 'Yes' : 'No'} (verifications run: ${verificationCount})`
   ];
+
+  if (warningsCount > 0) {
+    sections.push(`- Resolution or aspect quality warnings: ${warningsCount} across ${productsWithWarnings} products`);
+  }
 
   if (initialLines.length) {
     sections.push('', 'Initial issues by built-in category:', ...initialLines);

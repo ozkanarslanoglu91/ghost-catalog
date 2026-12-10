@@ -1,8 +1,19 @@
-import { checkImageUrl } from './image-audit.js';
+import { inspectImageUrl } from './image-audit.js';
+import { evaluateImagePreFlight } from './catalog-presets.js';
 
 function addMatch(index, key, path) {
   if (!index.has(key)) index.set(key, []);
   index.get(key).push(path);
+}
+
+function normalizeCheckResult(raw) {
+  if (typeof raw === 'boolean') {
+    return { ok: raw, width: null, height: null };
+  }
+  const ok = Boolean(raw?.ok);
+  const width = ok && Number.isFinite(raw?.width) && raw.width > 0 ? raw.width : null;
+  const height = ok && Number.isFinite(raw?.height) && raw.height > 0 ? raw.height : null;
+  return { ok, width, height };
 }
 
 export class PhotoFolder {
@@ -47,24 +58,35 @@ export class PhotoFolder {
     return { path: matches[0] };
   }
 
-  readable(path) {
+  inspectFile(path) {
     if (!this.checked.has(path)) {
-      this.checked.set(path, this.checkFile(this.files.get(path)));
+      const pending = Promise.resolve(this.checkFile(this.files.get(path))).then(normalizeCheckResult);
+      this.checked.set(path, pending);
     }
     return this.checked.get(path);
   }
 
+  async readable(path) {
+    const info = await this.inspectFile(path);
+    return info.ok;
+  }
+
   async checkFile(file) {
     const url = URL.createObjectURL(file);
-    try { return await checkImageUrl(url); }
+    try { return await inspectImageUrl(url); }
     finally { URL.revokeObjectURL(url); }
   }
 
-  async inspect(value) {
+  async inspect(value, { presetId = 'generic' } = {}) {
     const result = this.resolve(value);
     if (result.issue) return result;
-    if (!await this.readable(result.path)) return { issue: 'Unreadable image' };
-    return result;
+    const info = await this.inspectFile(result.path);
+    if (!info.ok) return { issue: 'Unreadable image' };
+    const dimensions = info.width && info.height ? { width: info.width, height: info.height } : null;
+    const file = this.files.get(result.path);
+    const fileSize = Number.isFinite(file?.size) ? file.size : (file?.bytes?.byteLength ?? null);
+    const warnings = evaluateImagePreFlight(dimensions, presetId, { fileSize });
+    return { path: result.path, dimensions, warnings };
   }
 }
 
